@@ -56,6 +56,18 @@ function script:Hmac([string]$Secret, [string]$Data) {
 }
 function script:Hex([byte[]]$b) { return (($b | ForEach-Object { $_.ToString('x2') }) -join '') }
 
+function script:B64Url([byte[]]$b) { return [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+
+function script:Nuevo-Jwt {
+    <# Firma un JWT HS256 con la clave de desarrollo (JWT_DEV_SIGNING_KEY del .env). #>
+    param([hashtable]$Claims, [string]$Alg = 'HS256', [string]$Clave = $script:Secrets.JWT_DEV_SIGNING_KEY)
+    $header = B64Url ([Text.Encoding]::UTF8.GetBytes((@{ alg = $Alg; typ = 'JWT' } | ConvertTo-Json -Compress)))
+    $payload = B64Url ([Text.Encoding]::UTF8.GetBytes(($Claims | ConvertTo-Json -Compress)))
+    if ($Alg -eq 'none') { return "$header.$payload." }
+    $h = New-Object System.Security.Cryptography.HMACSHA256 (, [Text.Encoding]::UTF8.GetBytes($Clave))
+    return "$header.$payload." + (B64Url ($h.ComputeHash([Text.Encoding]::UTF8.GetBytes("$header.$payload"))))
+}
+
 function script:Invoke-Sql([string]$Query) {
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $Query | docker.exe compose -f "$script:Root\docker-compose.yml" exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d fcc
@@ -79,8 +91,10 @@ function Ver-Salud {
 }
 
 function Ver-Estado {
-    <# Estado de la réplica que responda: versión de configuración, rutas, clientes, Redis, etc. #>
-    Enviar GET "$script:LB/edge/status"
+    <# Estado de una réplica: versión de configuración, rutas, clientes, Redis, etc.
+       Va directo a la réplica (8081): el balanceador ya no expone /edge/status. Ejemplo: Ver-Estado ; Ver-Estado 8082 #>
+    param([ValidateSet(8081, 8082)][int]$Puerto = 8081)
+    Enviar GET "http://localhost:$Puerto/edge/status"
 }
 
 function Probar-Api {
@@ -93,11 +107,77 @@ function Probar-Api {
 }
 
 function Probar-Meta {
-    <# Simula un mensaje de WhatsApp firmado por Meta. Ejemplos: Probar-Meta ; Probar-Meta -FirmaMala ; Probar-Meta -Waba 999 #>
-    param([string]$Waba = '100000000000001', [string]$Texto = 'hola, quiero panadol', [switch]$FirmaMala)
-    $body = '{"object":"whatsapp_business_account","entry":[{"id":"' + $Waba + '","changes":[{"field":"messages","value":{"metadata":{"phone_number_id":"1"},"messages":[{"id":"wamid.' + [guid]::NewGuid() + '","type":"text","text":{"body":"' + $Texto + '"}}]}}]}]}'
+    <# Simula un mensaje de WhatsApp firmado por Meta. El tenant se resuelve por el número (phone_number_id).
+       Ejemplos: Probar-Meta ; Probar-Meta -FirmaMala ; Probar-Meta -Numero 999 (sin cliente)
+                 Probar-Meta -Numero 220000000000002 (número de B)
+                 Probar-Meta -SinNumero (evento de cuenta: se resuelve por el WABA) #>
+    param([string]$Waba = '100000000000001', [string]$Numero = '110000000000001',
+          [string]$Texto = 'hola, quiero panadol', [switch]$FirmaMala, [switch]$SinNumero)
+    $body = if ($SinNumero) {
+        '{"object":"whatsapp_business_account","entry":[{"id":"' + $Waba + '","changes":[{"field":"account_update","value":{"event":"VERIFIED_ACCOUNT"}}]}]}'
+    } else {
+        '{"object":"whatsapp_business_account","entry":[{"id":"' + $Waba + '","changes":[{"field":"messages","value":{"metadata":{"phone_number_id":"' + $Numero + '"},"messages":[{"id":"wamid.' + [guid]::NewGuid() + '","type":"text","text":{"body":"' + $Texto + '"}}]}}]}]}'
+    }
     $sig = if ($FirmaMala) { 'sha256=' + ('0' * 64) } else { 'sha256=' + (Hex (Hmac $script:Secrets.META_APP_SECRET $body)) }
     Enviar POST "$script:LB/webhooks/meta" $body @{ 'X-Hub-Signature-256' = $sig }
+}
+
+function Probar-Jwt {
+    <# API pública con JWT (Authorization: Bearer). Ejemplos:
+         Probar-Jwt                 -> 200, tenant A
+         Probar-Jwt -Cliente B      -> 200, tenant B
+         Probar-Jwt -Vencido        -> 401 token_expired
+         Probar-Jwt -OtroEmisor     -> 401 invalid_token
+         Probar-Jwt -SinTenant      -> 401 missing_tenant
+         Probar-Jwt -AlgNone        -> 401 invalid_token (token sin firma)
+         Probar-Jwt -ClaveAjena     -> 401 invalid_token (firmado con otra clave) #>
+    param([ValidateSet('A', 'B')][string]$Cliente = 'A', [switch]$Vencido, [switch]$OtroEmisor,
+          [switch]$SinTenant, [switch]$AlgNone, [switch]$ClaveAjena, [string]$Ruta = '/v1/pedidos')
+    if (-not $script:Secrets.JWT_DEV_SIGNING_KEY) { Write-Host 'Falta JWT_DEV_SIGNING_KEY en el .env' -ForegroundColor Red; return }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $claims = @{
+        iss = if ($OtroEmisor) { 'otro-emisor' } else { 'fcc-dev' }
+        aud = 'fcc-api'
+        iat = if ($Vencido) { $now - 1200 } else { $now }
+        nbf = if ($Vencido) { $now - 1200 } else { $now }
+        exp = if ($Vencido) { $now - 600 } else { $now + 600 }
+        client_id = "consola-$Cliente"
+    }
+    if (-not $SinTenant) { $claims.tenant_id = $script:Tenants[$Cliente] }
+    $alg = if ($AlgNone) { 'none' } else { 'HS256' }
+    $clave = if ($ClaveAjena) { 'clave-que-no-es-la-del-gateway-0123456789abcdef' } else { $script:Secrets.JWT_DEV_SIGNING_KEY }
+    $token = Nuevo-Jwt $claims $alg $clave
+    Enviar GET "$script:LB$Ruta" $null @{ 'Authorization' = "Bearer $token" }
+}
+
+function Probar-Inundacion {
+    <# Envía muchas llamadas sin credencial a una réplica y luego comprueba que /healthz y Meta siguen en 200.
+       Antes de la corrección, el límite por IP agotado bloqueaba también a Meta y a los chequeos de salud.
+       Ejemplo: Probar-Inundacion ; Probar-Inundacion -Llamadas 7000 #>
+    param([int]$Llamadas = 6500, [int]$Paralelo = 64)
+    Write-Host "Enviando $Llamadas llamadas sin credencial a http://localhost:8081/v1/x ($Paralelo en paralelo)..." -ForegroundColor Cyan
+    $codes = @{}
+    $pend = New-Object System.Collections.Generic.List[System.Threading.Tasks.Task[System.Net.Http.HttpResponseMessage]]
+    for ($i = 0; $i -lt $Llamadas; $i++) {
+        $pend.Add($script:Http.GetAsync('http://localhost:8081/v1/x'))
+        if ($pend.Count -ge $Paralelo -or $i -eq $Llamadas - 1) {
+            foreach ($t in $pend) { try { $c = [int]$t.GetAwaiter().GetResult().StatusCode } catch { $c = 0 }; $codes[$c] = 1 + [int]$codes[$c] }
+            $pend.Clear()
+        }
+    }
+    Write-Host ("Respuestas: " + (($codes.Keys | Sort-Object | ForEach-Object { "$_ x $($codes[$_])" }) -join ', ')) -ForegroundColor Yellow
+    Write-Host 'Ahora, con el límite de esa IP agotado:' -ForegroundColor Cyan
+    Enviar GET 'http://localhost:8081/healthz'
+    $body = '{"object":"whatsapp_business_account","entry":[{"id":"100000000000001","changes":[{"field":"messages","value":{"metadata":{"phone_number_id":"110000000000001"},"messages":[{"id":"wamid.' + [guid]::NewGuid() + '","type":"text","text":{"body":"hola"}}]}}]}]}'
+    Enviar POST 'http://localhost:8081/webhooks/meta' $body @{ 'X-Hub-Signature-256' = 'sha256=' + (Hex (Hmac $script:Secrets.META_APP_SECRET $body)) }
+    Write-Host 'Esperado: 429 en las llamadas sin credencial, y 200 en /healthz y en Meta. El cupo se libera al cambiar el minuto.' -ForegroundColor Cyan
+}
+
+function Probar-VerificacionMeta {
+    <# Suscripción de Meta (GET con verify_token). Ejemplo: Probar-VerificacionMeta ; Probar-VerificacionMeta -TokenMalo #>
+    param([switch]$TokenMalo)
+    $tok = if ($TokenMalo) { 'token-incorrecto' } else { [uri]::EscapeDataString($script:Secrets.META_VERIFY_TOKEN) }
+    Enviar GET "$script:LB/webhooks/meta?hub.mode=subscribe&hub.verify_token=$tok&hub.challenge=12345"
 }
 
 function Probar-Shopify {
@@ -107,6 +187,24 @@ function Probar-Shopify {
     $sig = [Convert]::ToBase64String((Hmac $script:Secrets.SHOPIFY_SECRET_A $body))
     if ($Alterar) { $body = '{"id":1001,"total":"99999.00"}' }
     Enviar POST "$script:LB/hooks/conn_shopify_a" $body @{ 'X-Shopify-Hmac-Sha256' = $sig }
+}
+
+function Probar-CuerpoGrande {
+    <# Webhook de más de 1 MiB: el gateway debe rechazarlo con 413 sin reenviarlo.
+       Va directo a la réplica (8081): nginx tiene su propio límite de 1 MB y respondería antes que el gateway. #>
+    $relleno = 'x' * (1024 * 1024 + 10)
+    $body = '{"relleno":"' + $relleno + '"}'
+    $sig = [Convert]::ToBase64String((Hmac $script:Secrets.SHOPIFY_SECRET_A $body))
+    $req = New-Object System.Net.Http.HttpRequestMessage ([System.Net.Http.HttpMethod]::Post), "http://localhost:8081/hooks/conn_shopify_a"
+    $req.Content = New-Object System.Net.Http.StringContent $body, ([Text.Encoding]::UTF8), 'application/json'
+    [void]$req.Headers.TryAddWithoutValidation('X-Shopify-Hmac-Sha256', $sig)
+    Write-Host ''
+    Write-Host "-> POST http://localhost:8081/hooks/conn_shopify_a  (cuerpo de $([math]::Round($body.Length / 1MB, 2)) MiB, firma válida)" -ForegroundColor DarkGray
+    $res = $script:Http.SendAsync($req).GetAwaiter().GetResult()
+    $code = [int]$res.StatusCode
+    $color = if ($code -eq 413) { 'Green' } else { 'Red' }
+    Write-Host "<- HTTP $code $($res.ReasonPhrase)   (esperado: 413)" -ForegroundColor $color
+    Write-Host "   $($res.Content.ReadAsStringAsync().GetAwaiter().GetResult())"
 }
 
 function Probar-Limite {
@@ -249,20 +347,26 @@ function Ayuda {
     Write-Host 'Pruebas disponibles (escribe el nombre y pulsa Enter):' -ForegroundColor Cyan
     @(
         @('Ver-Salud',                         'liveness y readiness de las dos réplicas'),
-        @('Ver-Estado',                        'versión de configuración, rutas, clientes, estado de Redis'),
+        @('Ver-Estado',                        'estado de la réplica a (Ver-Estado 8082 para la b)'),
         @('Probar-Api',                        'API pública con la llave del cliente A -> 200'),
         @("Probar-Api -Llave ''",              'sin llave -> 401'),
         @('Probar-Api -Llave inventada',       'llave que no existe -> 401'),
         @("Probar-Api -TenantFalso $($script:Tenants.B)", 'intenta hacerse pasar por B -> el gateway lo ignora'),
         @('Probar-Meta',                       'mensaje de WhatsApp bien firmado -> 200'),
         @('Probar-Meta -FirmaMala',            'firma falsa -> 401'),
-        @('Probar-Meta -Waba 999',             'número de WhatsApp sin cliente -> 200 ignorado'),
-        @('Probar-Shopify',                    'webhook de Shopify con HMAC -> 200'),
+        @('Probar-Meta -Numero 999',           'número de WhatsApp sin cliente -> 200 ignorado'),
+        @('Probar-Meta -SinNumero',            'evento sin número: se resuelve por el WABA -> 200'),
+        @('Probar-Jwt',                        'API con JWT del cliente A -> 200'),
+        @('Probar-Jwt -Vencido',               'JWT vencido -> 401 (también -OtroEmisor, -SinTenant, -AlgNone, -ClaveAjena)'),
+        @('Probar-Inundacion',                 'agota el límite por IP: /healthz y Meta siguen en 200'),
+        @('Probar-VerificacionMeta',           'suscripción de Meta -> devuelve 12345 (-TokenMalo -> 403)'),
+        @('Probar-Shopify',                  'webhook de Shopify con HMAC -> 200'),
         @('Probar-Shopify -Alterar',           'alguien cambió el cuerpo -> 401'),
-        @('Probar-Limite',                     '6 llamadas del cliente B -> la sexta da 429'),
+        @('Probar-CuerpoGrande',               'webhook de más de 1 MiB -> 413'),
+        @('Probar-Limite',                    '6 llamadas del cliente B -> la sexta da 429'),
         @('Crear-Llave -Llave mia -Cliente A', 'nueva llave sin reiniciar'),
         @('Desactivar-Llave -Llave mia',       'la llave deja de funcionar'),
-        @('Suspender-Cliente -Cliente A',      'cliente suspendido (-Reactivar para volver)'),
+        @('Suspender-Cliente -Cliente A',      'API -> 403; Meta se reenvía marcado suspended (-Reactivar para volver)'),
         @('Ver-Rutas',                         'rutas en Postgres y lo que tiene publicado cada réplica'),
         @("Crear-Ruta -Id api-v2 -Ruta '/v2/{**rest}'", 'ruta nueva SIN reiniciar, mide el tiempo'),
         @('Probar-Ruta /v2/ping',              'llama a la ruta en cada réplica'),

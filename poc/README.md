@@ -17,6 +17,8 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 `demo.ps1` desde una base limpia: **33 de 33 verificaciones OK**.
 
+**Actualización 2026-12-16:** con las correcciones del documento de cambios, JWT y los acuerdos con FCC, la demo tiene 47 verificaciones: **47 de 47 OK, dos corridas seguidas**. Detalle en [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md).
+
 | Medición | Valor |
 |---|---|
 | Alta de un cliente nuevo visible en las 2 réplicas, sin reinicio | 744 ms (meta ≤ 5 s) |
@@ -55,8 +57,19 @@ Para probar a mano, una cosa a la vez: `. .\probar.ps1` y luego `Ayuda`.
 |---|---|
 | Balanceador (hace de ALB) | http://localhost:8080 |
 | Réplica a / b | http://localhost:8081 · http://localhost:8082 |
-| Estado de una réplica | http://localhost:8081/edge/status |
+| Estado de una réplica (el balanceador responde 404 en `/edge/`) | http://localhost:8081/edge/status |
+| Backend de prueba (echo), directo y sin pasar por el gateway | http://localhost:8090 |
 | PostgreSQL | `localhost:55432` (usuario `postgres`, clave `POSTGRES_PASSWORD` de tu `.env`) |
+
+Todos los puertos escuchan solo en `127.0.0.1`: no se ven desde otras máquinas. Para que otra persona pruebe, se publica **solo el 8080** con un túnel (ver [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md), parte 2) y se cierra al terminar.
+
+**API con JWT.** `/v1` acepta `Authorization: Bearer <jwt>` o `X-Api-Key`. En local, los tokens se firman con `JWT_DEV_SIGNING_KEY` del `.env` (emisor `fcc-dev`, audiencia `fcc-api`, claim `tenant_id`): `Probar-Jwt`. En AWS se usa `Jwt__Authority` con las claves de la identidad de FCC.
+
+**Base creada antes del 2026-12-16.** Aplica la migración en lugar de borrar la base:
+
+```powershell
+Get-Content db\migraciones\001-cambios-gateway.sql -Raw | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d fcc
+```
 
 Ver el registro de tráfico:
 
@@ -91,7 +104,7 @@ probar.ps1                          pruebas manuales, una por una
 
 ## Qué NO cubre (queda para la implementación real)
 
-- JWT de la identidad de FCC (SPEC-005): aquí la API usa API key.
+- JWT contra la identidad real de FCC (SPEC-005): la validación ya está (`Jwt__Authority`), pero en local se prueba con una clave HS256 de desarrollo.
 - Inbox durable, idempotencia por `wamid` y debounce (SPEC-009): el backend de prueba solo responde.
 - Registro a SQS + tabla particionada + S3 con enmascarado: aquí se escribe a la consola.
 - OpenTelemetry con exportador y *span link* de la traza externa.

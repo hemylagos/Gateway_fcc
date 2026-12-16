@@ -68,7 +68,7 @@ public sealed class EdgeData
 
     public long Version { get; }
     public FrozenDictionary<Guid, TenantEdge> Tenants { get; }
-    /// <summary>Clave: "{canal}:{external_id}", p. ej. "whatsapp:102290129340398".</summary>
+    /// <summary>Clave: "{canal}:{id_type}:{external_id}", p. ej. "whatsapp:phone_number:106540352242922".</summary>
     public FrozenDictionary<string, Guid> ChannelBindings { get; }
     public FrozenDictionary<string, InboundConnection> Connections { get; }
     /// <summary>Clave: hash SHA-256 hex de la API key.</summary>
@@ -76,6 +76,11 @@ public sealed class EdgeData
     /// <summary>Clave: "{plan}:{familia}".</summary>
     public FrozenDictionary<string, PlanLimit> Limits { get; }
 
-    public static string BindingKey(string channel, string externalId) => $"{channel}:{externalId}";
+    /// <summary>id_type de una cuenta: WABA en WhatsApp, página en Messenger, cuenta en Instagram.</summary>
+    public const string Account = "account";
+    /// <summary>id_type de un número de WhatsApp (phone_number_id).</summary>
+    public const string PhoneNumber = "phone_number";
+
+    public static string BindingKey(string channel, string idType, string externalId) => $"{channel}:{idType}:{externalId}";
     public static string LimitKey(string plan, string family) => $"{plan}:{family}";
 }

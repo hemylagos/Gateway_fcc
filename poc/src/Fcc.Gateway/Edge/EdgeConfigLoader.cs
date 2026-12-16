@@ -132,9 +132,10 @@ public sealed class EdgeConfigLoader(
         var version = (long)(await Scalar(conn, tx, "select version from edge.config_version", ct) ?? 0L);
 
         // ---------- rutas y clusters (YARP) ----------
-        var clusterRows = new List<(string Id, string Destinations)>();
-        await using (var r = await Reader(conn, tx, "select cluster_id, destinations::text from edge.cluster order by cluster_id", ct))
-            while (await r.ReadAsync(ct)) clusterRows.Add((r.GetString(0), r.GetString(1)));
+        var clusterRows = new List<(string Id, string Destinations, int ActivityTimeoutMs)>();
+        await using (var r = await Reader(conn, tx,
+            "select cluster_id, destinations::text, activity_timeout_ms from edge.cluster order by cluster_id", ct))
+            while (await r.ReadAsync(ct)) clusterRows.Add((r.GetString(0), r.GetString(1), r.GetInt32(2)));
 
         var routeRows = new List<(string Id, string Cluster, string Path, string[]? Methods, string Auth, string Family, int Order)>();
         await using (var r = await Reader(conn, tx,
@@ -149,8 +150,8 @@ public sealed class EdgeConfigLoader(
             while (await r.ReadAsync(ct)) tenants[r.GetGuid(0)] = new TenantEdge(r.GetGuid(0), r.GetString(1), r.GetString(2));
 
         var bindings = new Dictionary<string, Guid>();
-        await using (var r = await Reader(conn, tx, "select channel, external_id, tenant_id from edge.channel_binding where active", ct))
-            while (await r.ReadAsync(ct)) bindings[EdgeData.BindingKey(r.GetString(0), r.GetString(1))] = r.GetGuid(2);
+        await using (var r = await Reader(conn, tx, "select channel, id_type, external_id, tenant_id from edge.channel_binding where active", ct))
+            while (await r.ReadAsync(ct)) bindings[EdgeData.BindingKey(r.GetString(0), r.GetString(1), r.GetString(2))] = r.GetGuid(3);
 
         var secrets = new Dictionary<string, string>();
         await using (var r = await Reader(conn, tx, "select secret_ref, value from edge.dev_secret", ct))
@@ -185,17 +186,20 @@ public sealed class EdgeConfigLoader(
         // ---------- validación por elemento ----------
         var excluded = new List<ExcludedItem>();
         var clusters = new List<ClusterConfig>();
-        foreach (var (id, destinationsJson) in clusterRows)
+        foreach (var (id, destinationsJson, activityTimeoutMs) in clusterRows)
         {
             ClusterConfig cluster;
             try
             {
+                if (activityTimeoutMs <= 0) throw new InvalidOperationException("activity_timeout_ms debe ser mayor que 0");
                 var destinations = JsonSerializer.Deserialize<Dictionary<string, string>>(destinationsJson) ?? [];
                 cluster = new ClusterConfig
                 {
                     ClusterId = id,
                     Destinations = destinations.ToDictionary(d => d.Key, d => new DestinationConfig { Address = d.Value }),
-                    HttpRequest = new ForwarderRequestConfig { ActivityTimeout = TimeSpan.FromSeconds(5) },
+                    // Tiempo máximo sin actividad. 5 s para webhooks y API; más largo para conexiones
+                    // persistentes como SignalR (/hubs), que envía una señal cada 15 s.
+                    HttpRequest = new ForwarderRequestConfig { ActivityTimeout = TimeSpan.FromMilliseconds(activityTimeoutMs) },
                 };
             }
             catch (Exception ex)
@@ -268,7 +272,8 @@ public sealed class EdgeConfigLoader(
               .Append('|').Append(string.Join(',', r.Match.Methods ?? [])).Append('|')
               .Append(string.Join(',', r.Metadata!.Select(m => $"{m.Key}={m.Value}"))).Append('\n');
         foreach (var c in clusters)
-            sb.Append(c.ClusterId).Append('|').Append(string.Join(',', c.Destinations!.Select(d => $"{d.Key}={d.Value.Address}"))).Append('\n');
+            sb.Append(c.ClusterId).Append('|').Append(string.Join(',', c.Destinations!.Select(d => $"{d.Key}={d.Value.Address}")))
+              .Append('|').Append(c.HttpRequest?.ActivityTimeout?.TotalMilliseconds).Append('\n');
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 

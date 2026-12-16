@@ -4,11 +4,33 @@ using Fcc.Gateway.Edge;
 using Fcc.Gateway.Logging;
 using Fcc.Gateway.Pipeline;
 using Fcc.Gateway.RateLimiting;
+using Fcc.Gateway.Security;
+using Microsoft.AspNetCore.HttpOverrides;
 using StackExchange.Redis;
 using Yarp.ReverseProxy.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
 var replica = builder.Configuration["Edge:Replica"] ?? Environment.MachineName;
+
+// Sin estos secretos el gateway no arranca: un secreto vacío aceptaría firmas falsas.
+foreach (var key in new[] { "Meta:AppSecret", "Meta:VerifyToken" })
+    if (string.IsNullOrWhiteSpace(builder.Configuration[key]))
+        throw new InvalidOperationException($"Falta {key}");
+
+// IP real del cliente: solo se acepta X-Forwarded-For si viene de un proxy de confianza (en AWS, las subredes del ALB).
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+    o.ForwardLimit = 1;
+    o.KnownProxies.Clear();
+    o.KnownIPNetworks.Clear();
+    foreach (var cidr in (builder.Configuration["Edge:TrustedProxies"] ?? "")
+                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
+});
+
+// No se confía en la traza que llega de afuera: cada llamada inicia la suya (ADR-021 D8).
+builder.Services.AddSingleton<DistributedContextPropagator, IgnoreInboundTracePropagator>();
 
 // Garantiza que cada llamada tenga una Activity (traceparent W3C) aunque no haya exportador configurado.
 ActivitySource.AddActivityListener(new ActivityListener
@@ -43,14 +65,24 @@ builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+    {
+        // Meta tiene su propio contador: el ruido en otras rutas no le quita cupo.
+        var meta = ctx.Request.Path.StartsWithSegments("/webhooks/meta");
+        var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            (meta ? "meta:" : "ip:") + ip,
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = builder.Configuration.GetValue("Edge:GlobalPerIpPerMinute", 6000),
+                PermitLimit = meta
+                    ? builder.Configuration.GetValue("Edge:MetaPerIpPerMinute", 60000)
+                    : builder.Configuration.GetValue("Edge:GlobalPerIpPerMinute", 6000),
                 Window = TimeSpan.FromMinutes(1),
-            }));
+            });
+    });
 });
+
+// JWT de la API (SPEC-008 RF-02).
+builder.Services.AddSingleton<JwtVerifier>();
 
 // ---------- registro ------------
 builder.Services.AddSingleton<TrafficLog>();
@@ -58,13 +90,15 @@ builder.Services.AddHostedService<TrafficLogWriter>();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();   // antes del límite por IP
 app.UseRateLimiter();
 
 // Salud (SPEC-008 RF-08): Redis o PostgreSQL caídos no sacan a la réplica, porque ambos tienen degradación.
-app.MapGet("/healthz", () => Results.Ok(new { status = "alive" }));
+// Sin límite por IP: si el balanceador recibe 429 aquí, sacaría de servicio a la réplica.
+app.MapGet("/healthz", () => Results.Ok(new { status = "alive" })).DisableRateLimiting();
 app.MapGet("/readyz", (EdgeState s) => s.Data.Version > 0
     ? Results.Ok(new { status = "ready", version = s.Data.Version })
-    : Results.Json(new { status = "no_config" }, statusCode: 503));
+    : Results.Json(new { status = "no_config" }, statusCode: 503)).DisableRateLimiting();
 
 // Estado de la réplica para la prueba de concepto. En producción va solo por la red interna.
 app.MapGet("/edge/status", (EdgeState s) => Results.Ok(new

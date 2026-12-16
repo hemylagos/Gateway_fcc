@@ -1,0 +1,104 @@
+using System.Text;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Fcc.Gateway.Security;
+
+/// <summary>
+/// Valida el JWT de la API (SPEC-008 RF-02): firma, iss, aud, exp y nbf con 30 s de tolerancia,
+/// y toma tenant_id y client_id de los claims.
+/// Claves, en este orden:
+///   Jwt:Authority      -> metadatos OIDC y JWKS de la identidad de FCC (SPEC-005), en caché con rotación.
+///   Jwt:DevSigningKey  -> clave HS256 local, solo para desarrollo, mientras SPEC-005 no esté lista.
+/// Sin ninguna de las dos, las rutas JWT responden 503 jwt_not_configured.
+/// </summary>
+public sealed class JwtVerifier
+{
+    private readonly JsonWebTokenHandler _handler = new() { MapInboundClaims = false };
+    private readonly TokenValidationParameters? _parameters;
+    private readonly ConfigurationManager<OpenIdConnectConfiguration>? _oidc;
+
+    public JwtVerifier(IConfiguration configuration, ILogger<JwtVerifier> logger)
+    {
+        var issuer = configuration["Jwt:Issuer"];
+        var audience = configuration["Jwt:Audience"];
+        var authority = configuration["Jwt:Authority"];
+        var devKey = configuration["Jwt:DevSigningKey"];
+
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(audience)
+            || (string.IsNullOrWhiteSpace(authority) && string.IsNullOrWhiteSpace(devKey)))
+        {
+            logger.LogWarning("JWT sin configurar (Jwt:Issuer, Jwt:Audience y Jwt:Authority o Jwt:DevSigningKey): las rutas JWT responderán 503");
+            return;
+        }
+
+        _parameters = new TokenValidationParameters
+        {
+            ValidIssuer = issuer,
+            ValidAudience = audience,
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            RequireSignedTokens = true,       // alg=none se rechaza
+            ValidateIssuerSigningKey = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+        };
+
+        if (!string.IsNullOrWhiteSpace(authority))
+        {
+            _oidc = new ConfigurationManager<OpenIdConnectConfiguration>(
+                authority.TrimEnd('/') + "/.well-known/openid-configuration",
+                new OpenIdConnectConfigurationRetriever(),
+                new HttpDocumentRetriever { RequireHttps = authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase) });
+            _parameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha256, SecurityAlgorithms.EcdsaSha256];
+            logger.LogInformation("JWT con claves de {Authority}", authority);
+        }
+        else
+        {
+            var bytes = Encoding.UTF8.GetBytes(devKey!);
+            if (bytes.Length < 32) throw new InvalidOperationException("Jwt:DevSigningKey debe tener al menos 32 bytes");
+            _parameters.IssuerSigningKey = new SymmetricSecurityKey(bytes);
+            _parameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
+            logger.LogWarning("JWT con clave de DESARROLLO (Jwt:DevSigningKey). No usar en producción");
+        }
+    }
+
+    public bool Configured => _parameters is not null;
+
+    /// <summary>Valida "Authorization: Bearer ...". Devuelve el tenant y la credencial, o el error.</summary>
+    public async Task<Verification> VerifyAsync(string? authorization, CancellationToken ct)
+    {
+        if (_parameters is null) return Verification.Fail(503, "jwt_not_configured");
+
+        if (string.IsNullOrEmpty(authorization) || !authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return Verification.Fail(401, "missing_credentials");
+
+        var parameters = _parameters;
+        if (_oidc is not null)
+        {
+            try
+            {
+                var config = await _oidc.GetConfigurationAsync(ct);
+                parameters = _parameters.Clone();
+                parameters.IssuerSigningKeys = config.SigningKeys;
+            }
+            catch (Exception)
+            {
+                return Verification.Fail(503, "jwks_unavailable");
+            }
+        }
+
+        var result = await _handler.ValidateTokenAsync(authorization["Bearer ".Length..].Trim(), parameters);
+        if (!result.IsValid)
+            return Verification.Fail(401, result.Exception is SecurityTokenExpiredException ? "token_expired" : "invalid_token");
+
+        if (!result.Claims.TryGetValue("tenant_id", out var t) || !Guid.TryParse(t?.ToString(), out var tenantId))
+            return Verification.Fail(401, "missing_tenant");
+
+        var clientId = result.Claims.TryGetValue("client_id", out var c) ? c?.ToString() : null;
+        return new Verification(0, tenantId, $"jwt:{clientId ?? "sin-client-id"}");
+    }
+}

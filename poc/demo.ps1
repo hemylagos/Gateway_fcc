@@ -45,10 +45,27 @@ function Hmac([string]$Secret, [string]$Data, [string]$Algo = 'sha256') {
 }
 function Hex([byte[]]$b) { return (($b | ForEach-Object { $_.ToString('x2') }) -join '') }
 
-function Meta-Body([string]$WabaId, [string]$Text = 'hola, quiero panadol') {
-    return '{"object":"whatsapp_business_account","entry":[{"id":"' + $WabaId + '","changes":[{"field":"messages","value":{"metadata":{"phone_number_id":"1"},"messages":[{"id":"wamid.' + [guid]::NewGuid() + '","type":"text","text":{"body":"' + $Text + '"}}]}}]}]}'
+# Mensaje de WhatsApp: el tenant se resuelve por el número (phone_number_id); el WABA va en entry[].id.
+function Meta-Body([string]$WabaId, [string]$PhoneId = '110000000000001', [string]$Text = 'hola, quiero panadol') {
+    return '{"object":"whatsapp_business_account","entry":[{"id":"' + $WabaId + '","changes":[{"field":"messages","value":{"metadata":{"phone_number_id":"' + $PhoneId + '"},"messages":[{"id":"wamid.' + [guid]::NewGuid() + '","type":"text","text":{"body":"' + $Text + '"}}]}}]}]}'
 }
 function Meta-Headers([string]$Body) { return @{ 'X-Hub-Signature-256' = 'sha256=' + (Hex (Hmac $MetaSecret $Body)) } }
+
+function B64Url([byte[]]$b) { return [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+function New-Jwt([hashtable]$Claims, [string]$Alg = 'HS256', [string]$Key = $Secrets.JWT_DEV_SIGNING_KEY) {
+    $h = B64Url ([Text.Encoding]::UTF8.GetBytes((@{ alg = $Alg; typ = 'JWT' } | ConvertTo-Json -Compress)))
+    $p = B64Url ([Text.Encoding]::UTF8.GetBytes(($Claims | ConvertTo-Json -Compress)))
+    if ($Alg -eq 'none') { return "$h.$p." }
+    $mac = New-Object System.Security.Cryptography.HMACSHA256 (, [Text.Encoding]::UTF8.GetBytes($Key))
+    return "$h.$p." + (B64Url ($mac.ComputeHash([Text.Encoding]::UTF8.GetBytes("$h.$p"))))
+}
+function Jwt-Claims([string]$Tenant = '11111111-1111-1111-1111-111111111111', [string]$Iss = 'fcc-dev', [int]$ExpIn = 600) {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $from = [Math]::Min($now, $now + $ExpIn - 600)   # un token vencido también se emitió antes
+    $c = @{ iss = $Iss; aud = 'fcc-api'; iat = $from; nbf = $from; exp = $now + $ExpIn; client_id = 'consola-demo' }
+    if ($Tenant) { $c.tenant_id = $Tenant }
+    return $c
+}
 
 function Psql([string]$Sql) {
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -96,9 +113,23 @@ Check 'El backend recibe traceparent y coincide con X-Correlation-Id' ($r.Json.t
 $r = Send-Edge POST "$LB/webhooks/meta" $body @{ 'X-Hub-Signature-256' = 'sha256=' + ('0' * 64) }
 Check 'Firma inválida -> 401 y no se reenvía' ($r.Status -eq 401 -and $r.Json.error -eq 'invalid_signature') $r.Text
 
-$orphan = Meta-Body '999999999999999'
+$orphan = Meta-Body '999999999999999' '999999999999999'
 $r = Send-Edge POST "$LB/webhooks/meta" $orphan (Meta-Headers $orphan)
 Check 'Canal sin vínculo -> 200 ignorado, no se reenvía' ($r.Status -eq 200 -and $r.Json.status -eq 'ignored' -and -not $r.Json.backend) $r.Text
+
+# ---------------------------------------------------------------------------
+Section 'WhatsApp por número, WABA solo sin número (acuerdo parte 3)'
+# Dos empresas en el mismo WABA: el número decide. Se vincula un número de B dentro del WABA de A.
+$sharedPhone = '4' + (Get-Random -Minimum 10000000000000 -Maximum 99999999999999)
+Psql "insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values ('whatsapp', 'phone_number', '$sharedPhone', '22222222-2222-2222-2222-222222222222');"
+Start-Sleep -Seconds 2
+$bs = Meta-Body '100000000000001' $sharedPhone
+$r = Send-Edge POST "$LB/webhooks/meta" $bs (Meta-Headers $bs)
+Check 'Mismo WABA de A, número de B -> llega como tenant B' ($r.Status -eq 200 -and $r.Json.fcc.'X-Fcc-Tenant-Id' -eq '22222222-2222-2222-2222-222222222222') $r.Text
+Psql "delete from edge.channel_binding where external_id = '$sharedPhone';"
+$acct = '{"object":"whatsapp_business_account","entry":[{"id":"100000000000001","changes":[{"field":"account_update","value":{"event":"VERIFIED_ACCOUNT"}}]}]}'
+$r = Send-Edge POST "$LB/webhooks/meta" $acct (Meta-Headers $acct)
+Check 'Evento sin número -> se resuelve por el WABA (tenant A)' ($r.Status -eq 200 -and $r.Json.fcc.'X-Fcc-Tenant-Id' -eq '11111111-1111-1111-1111-111111111111') $r.Text
 
 # ---------------------------------------------------------------------------
 Section 'Encabezados internos y API key (CA-05, CA-06)'
@@ -106,6 +137,50 @@ $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'X-Api-Key' = $KeyA; 'X-Fcc-Tenant
 Check 'Un X-Fcc-Tenant-Id falso se descarta; manda la credencial' ($r.Json.fcc.'X-Fcc-Tenant-Id' -eq '11111111-1111-1111-1111-111111111111') $r.Text
 $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'X-Api-Key' = 'no-existe' }
 Check 'API key inválida -> 401' ($r.Status -eq 401)
+
+# ---------------------------------------------------------------------------
+Section 'JWT en la API (RF-02, CA-05, CA-06)'
+if (-not $Secrets.JWT_DEV_SIGNING_KEY) {
+    Check 'JWT_DEV_SIGNING_KEY en el .env' $false 'agrega JWT_DEV_SIGNING_KEY al .env y recrea los gateways'
+} else {
+    $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'Authorization' = 'Bearer ' + (New-Jwt (Jwt-Claims)); 'X-Fcc-Tenant-Id' = '22222222-2222-2222-2222-222222222222' }
+    Check 'JWT válido -> 200 con el tenant del token; el X-Fcc-Tenant-Id falso se descarta' ($r.Status -eq 200 -and $r.Json.fcc.'X-Fcc-Tenant-Id' -eq '11111111-1111-1111-1111-111111111111' -and $r.Json.fcc.'X-Fcc-Credential-Id' -eq 'jwt:consola-demo') $r.Text
+    $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'Authorization' = 'Bearer ' + (New-Jwt (Jwt-Claims -ExpIn -600)) }
+    Check 'JWT vencido -> 401 token_expired' ($r.Status -eq 401 -and $r.Json.error -eq 'token_expired') $r.Text
+    $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'Authorization' = 'Bearer ' + (New-Jwt (Jwt-Claims -Iss 'otro-emisor')) }
+    Check 'JWT de otro emisor -> 401' ($r.Status -eq 401 -and $r.Json.error -eq 'invalid_token') $r.Text
+    $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'Authorization' = 'Bearer ' + (New-Jwt (Jwt-Claims -Tenant '')) }
+    Check 'JWT sin tenant_id -> 401 missing_tenant' ($r.Status -eq 401 -and $r.Json.error -eq 'missing_tenant') $r.Text
+    $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'Authorization' = 'Bearer ' + (New-Jwt (Jwt-Claims) 'none') }
+    Check 'JWT con alg=none -> 401' ($r.Status -eq 401) $r.Text
+    $r = Send-Edge GET "$LB/v1/contacts" $null @{ 'Authorization' = 'Bearer ' + (New-Jwt (Jwt-Claims) 'HS256' 'clave-ajena-que-no-es-la-del-gateway-0123456789') }
+    Check 'JWT firmado con otra clave -> 401' ($r.Status -eq 401) $r.Text
+}
+
+# ---------------------------------------------------------------------------
+Section 'Cliente suspendido (CA-06 y acuerdo parte 3)'
+Psql "update edge.tenant_edge set status = 'suspended' where tenant_id = '11111111-1111-1111-1111-111111111111';"
+Start-Sleep -Seconds 2
+$r = Send-Edge GET "$LB/v1/contacts" $null @{ 'X-Api-Key' = $KeyA }
+Check 'API de un cliente suspendido -> 403 tenant_suspended' ($r.Status -eq 403 -and $r.Json.error -eq 'tenant_suspended') $r.Text
+$bsus = Meta-Body '100000000000001'
+$r = Send-Edge POST "$LB/webhooks/meta" $bsus (Meta-Headers $bsus)
+Check 'WhatsApp de un suspendido -> se reenvía marcado suspended (no se pierde)' ($r.Status -eq 200 -and $r.Json.fcc.'X-Fcc-Tenant-Status' -eq 'suspended') $r.Text
+Psql "update edge.tenant_edge set status = 'active' where tenant_id = '11111111-1111-1111-1111-111111111111';"
+Start-Sleep -Seconds 2
+
+# ---------------------------------------------------------------------------
+Section 'Correcciones del documento de cambios (parte 1)'
+$r = Send-Edge GET "$LB/edge/status"
+Check '/edge/status cerrado en el balanceador -> 404' ($r.Status -eq 404) "$($r.Status)"
+$r = Send-Edge GET "$A/edge/status"
+Check '/edge/status sigue disponible en la réplica' ($r.Status -eq 200) "$($r.Status)"
+$foreignTrace = '0af7651916cd43dd8448eb211c80319c'
+$bt = Meta-Body '100000000000001'
+$h = Meta-Headers $bt; $h['traceparent'] = "00-$foreignTrace-b7ad6b7169203331-01"
+$r = Send-Edge POST "$LB/webhooks/meta" $bt $h
+$corr = $r.Headers.GetValues('X-Correlation-Id') | Select-Object -First 1
+Check 'Un traceparent de afuera no se usa como padre: la traza es propia' ($r.Status -eq 200 -and $corr -and $corr -ne $foreignTrace -and $r.Json.traceparent -notlike "*$foreignTrace*") "correlación: $corr"
 
 # ---------------------------------------------------------------------------
 Section 'Webhooks de sistemas de clientes: HMAC y API key (CA-20, CA-21)'
@@ -141,7 +216,8 @@ Check 'Conexión desconocida -> 404' ($r.Status -eq 404)
 Section 'Alta de un cliente nuevo SIN reinicio, bajo tráfico (CA-17)'
 $newTenant = [guid]::NewGuid().ToString()
 $newWaba = '3' + (Get-Random -Minimum 10000000000000 -Maximum 99999999999999)
-$newBody = Meta-Body $newWaba
+$newPhone = '5' + (Get-Random -Minimum 10000000000000 -Maximum 99999999999999)
+$newBody = Meta-Body $newWaba $newPhone
 $before = Send-Edge POST "$A/webhooks/meta" $newBody (Meta-Headers $newBody)
 Check 'Antes del alta, su WABA es huérfano' ($before.Json.status -eq 'ignored')
 
@@ -170,7 +246,8 @@ $t0 = Get-Date
 Psql @"
 begin;
 insert into edge.tenant_edge (tenant_id, name, plan_code) values ('$newTenant', 'Cliente nuevo', 'profesional');
-insert into edge.channel_binding values ('whatsapp', '$newWaba', '$newTenant', true);
+insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values ('whatsapp', 'account', '$newWaba', '$newTenant');
+insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values ('whatsapp', 'phone_number', '$newPhone', '$newTenant');
 insert into edge.api_key values (encode(sha256('key-$newTenant'),'hex'), '$newTenant', 'cred-new', true);
 commit;
 "@
@@ -227,7 +304,7 @@ Check "Plan esencial (5/min) repartido entre a y b: $($codes -join ',')" (($code
 $ra = Send-Edge GET "$LB/v1/ping" $null @{ 'X-Api-Key' = $KeyA }
 Check 'El tenant A no se ve afectado' ($ra.Status -eq 200)
 $mb = $null
-for ($i = 1; $i -le 5; $i++) { $b5 = Meta-Body '200000000000002'; $mb = Send-Edge POST "$LB/webhooks/meta" $b5 (Meta-Headers $b5) }
+for ($i = 1; $i -le 5; $i++) { $b5 = Meta-Body '200000000000002' '220000000000002'; $mb = Send-Edge POST "$LB/webhooks/meta" $b5 (Meta-Headers $b5) }
 Check 'Meta sobre el límite NO se rechaza: pasa marcado over' ($mb.Status -eq 200 -and $mb.Json.fcc.'X-Fcc-Limit-State' -eq 'over') $mb.Text
 
 # ---------------------------------------------------------------------------
@@ -250,6 +327,14 @@ Psql "update edge.tenant_edge set name = name where tenant_id = '11111111-1111-1
 Start-Sleep -Seconds 2
 $sa = (Send-Edge GET "$A/edge/status").Json; $sb = (Send-Edge GET "$B/edge/status").Json
 Check 'Tras la reconexión, ambas réplicas vuelven a la misma versión' ($sa.configVersion -eq $sb.configVersion) "$($sa.configVersion) / $($sb.configVersion)"
+
+Compose stop echo
+$b503 = Meta-Body '100000000000001'
+$r = Send-Edge POST "$LB/webhooks/meta" $b503 (Meta-Headers $b503)
+Check 'Con la ingesta caída, Meta recibe 503 para que reintente' ($r.Status -eq 503) "$($r.Status) $($r.Text)"
+Compose start echo
+$deadline = (Get-Date).AddSeconds(30)
+do { Start-Sleep -Milliseconds 500; $bx = Meta-Body '100000000000001'; $r = Send-Edge POST "$LB/webhooks/meta" $bx (Meta-Headers $bx) } while ($r.Status -ne 200 -and (Get-Date) -lt $deadline)
 
 Compose stop gateway-a
 $errors = 0

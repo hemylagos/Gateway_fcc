@@ -3,6 +3,7 @@ using Fcc.Gateway.Edge;
 using Fcc.Gateway.Logging;
 using Fcc.Gateway.RateLimiting;
 using Fcc.Gateway.Security;
+using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Model;
 
 namespace Fcc.Gateway.Pipeline;
@@ -18,6 +19,7 @@ public sealed class EdgeMiddleware(
     EdgeState state,
     TenantRateLimiter limiter,
     TrafficLog log,
+    JwtVerifier jwt,
     IConfiguration configuration)
 {
     private const int MaxBodyBytes = 1024 * 1024;
@@ -56,11 +58,17 @@ public sealed class EdgeMiddleware(
             }
 
             // 3. Identificar y verificar.
+            var authorization = ctx.Request.Headers.Authorization.ToString();
             verification = authMode switch
             {
                 "meta_signature" => InboundVerifiers.Meta(body, ctx.Request.Headers["X-Hub-Signature-256"],
                     configuration["Meta:AppSecret"] ?? "", data),
                 "api_key" => InboundVerifiers.ApiKey(ctx.Request.Headers["X-Api-Key"], data),
+                "jwt" => await jwt.VerifyAsync(authorization, ctx.RequestAborted),
+                // API pública: JWT si viene Authorization: Bearer; si no, API key.
+                "jwt_or_api_key" => authorization.Length > 0
+                    ? await jwt.VerifyAsync(authorization, ctx.RequestAborted)
+                    : InboundVerifiers.ApiKey(ctx.Request.Headers["X-Api-Key"], data),
                 "connection" => InboundVerifiers.Connection(ctx.Request.RouteValues["connectionId"]?.ToString(),
                     body, ctx.Request.Headers, data, DateTimeOffset.UtcNow),
                 _ => new Verification(0),
@@ -72,13 +80,10 @@ public sealed class EdgeMiddleware(
             {
                 if (!data.Tenants.TryGetValue(tenantId, out tenant))
                     verification = verification with { StatusCode = 403, Error = "unknown_tenant" };
-                else if (!tenant.IsActive)
-                    // Meta: 200 sin reenviar para que no reintente; resto: 403.
-                    verification = verification with
-                    {
-                        StatusCode = authMode == "meta_signature" ? 200 : 403,
-                        Error = "tenant_suspended",
-                    };
+                else if (!tenant.IsActive && authMode != "meta_signature")
+                    verification = verification with { StatusCode = 403, Error = "tenant_suspended" };
+                // Meta con tenant suspendido: se reenvía marcado X-Fcc-Tenant-Status: suspended,
+                // para que la ingesta lo guarde sin atenderlo y no se pierda el mensaje.
             }
 
             // 5. Límite del plan.
@@ -107,6 +112,7 @@ public sealed class EdgeMiddleware(
 
             // 6. Encabezados internos para los servicios de atrás.
             if (verification.TenantId is { } t) ctx.Request.Headers["X-Fcc-Tenant-Id"] = t.ToString();
+            if (tenant is not null) ctx.Request.Headers["X-Fcc-Tenant-Status"] = tenant.Status;
             if (verification.CredentialId is { } cred) ctx.Request.Headers["X-Fcc-Credential-Id"] = cred;
             if (verification.TenantMarker is { } marker) ctx.Request.Headers["X-Fcc-Tenant-Marker"] = marker;
             ctx.Request.Headers["X-Fcc-Route-Id"] = route.RouteId;
@@ -115,6 +121,11 @@ public sealed class EdgeMiddleware(
 
             // 7. Reenvío.
             await next(ctx);
+
+            // Ingesta caída o colgada: 503 para que Meta reintente (SPEC-008 RF-03).
+            if (authMode == "meta_signature" && !ctx.Response.HasStarted
+                && ctx.Features.Get<IForwarderErrorFeature>() is not null)
+                ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         }
         finally
         {

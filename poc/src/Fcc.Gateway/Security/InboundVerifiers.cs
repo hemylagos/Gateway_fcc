@@ -24,9 +24,15 @@ public sealed record Verification(
 /// </summary>
 public static class InboundVerifiers
 {
-    /// <summary>Webhook de Meta: firma X-Hub-Signature-256 con el app secret y tenant por entry[].id.</summary>
+    /// <summary>
+    /// Webhook de Meta: firma X-Hub-Signature-256 con el app secret y resolución del tenant.
+    /// WhatsApp: por número (value.metadata.phone_number_id); por WABA (entry[].id) solo si el evento no trae número.
+    /// Messenger e Instagram: por entry[].id (página o cuenta).
+    /// </summary>
     public static Verification Meta(byte[] body, string? signatureHeader, string appSecret, EdgeData data)
     {
+        if (string.IsNullOrEmpty(appSecret)) return Verification.Fail(500, "missing_app_secret");
+
         if (string.IsNullOrEmpty(signatureHeader) || !signatureHeader.StartsWith("sha256=", StringComparison.Ordinal))
             return Verification.Fail(401, "invalid_signature");
 
@@ -34,16 +40,26 @@ public static class InboundVerifiers
         if (!FixedTimeEqualsHex(expected, signatureHeader["sha256=".Length..]))
             return Verification.Fail(401, "invalid_signature");
 
-        // Solo se leen los campos mínimos para resolver el tenant: object y entry[].id.
+        // Solo se leen los campos mínimos para resolver el tenant: object, entry[].id y el phone_number_id.
         string? obj;
-        List<string> entryIds = [];
+        List<(string EntryId, List<string> PhoneIds)> entryIds = [];
         try
         {
             using var doc = JsonDocument.Parse(body);
             obj = doc.RootElement.TryGetProperty("object", out var o) ? o.GetString() : null;
             if (doc.RootElement.TryGetProperty("entry", out var entries) && entries.ValueKind == JsonValueKind.Array)
                 foreach (var e in entries.EnumerateArray())
-                    if (e.TryGetProperty("id", out var id)) entryIds.Add(id.ToString());
+                {
+                    if (!e.TryGetProperty("id", out var id)) continue;
+                    var phones = new List<string>();
+                    if (e.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array)
+                        foreach (var ch in changes.EnumerateArray())
+                            if (ch.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Object
+                                && v.TryGetProperty("metadata", out var md) && md.ValueKind == JsonValueKind.Object
+                                && md.TryGetProperty("phone_number_id", out var pn))
+                                phones.Add(pn.ToString());
+                    entryIds.Add((id.ToString(), phones.Distinct().ToList()));
+                }
         }
         catch (JsonException)
         {
@@ -60,11 +76,22 @@ public static class InboundVerifiers
         if (channel is null || entryIds.Count == 0)
             return Verification.Fail(400, "unknown_meta_object");
 
+        // Claves a resolver: en WhatsApp, cada número del evento; si el evento no trae número, su WABA.
+        var keys = new List<string>();
+        foreach (var (entryId, phones) in entryIds)
+        {
+            if (channel == "whatsapp" && phones.Count > 0)
+                keys.AddRange(phones.Select(p => EdgeData.BindingKey(channel, EdgeData.PhoneNumber, p)));
+            else
+                keys.Add(EdgeData.BindingKey(channel, EdgeData.Account, entryId));
+        }
+
         var tenantIds = new HashSet<Guid>();
         var orphan = false;
-        foreach (var id in entryIds)
+        string? firstKey = null;
+        foreach (var key in keys)
         {
-            if (data.ChannelBindings.TryGetValue(EdgeData.BindingKey(channel, id), out var t)) tenantIds.Add(t);
+            if (data.ChannelBindings.TryGetValue(key, out var t)) { tenantIds.Add(t); firstKey ??= key; }
             else orphan = true;
         }
 
@@ -75,7 +102,7 @@ public static class InboundVerifiers
         if (tenantIds.Count > 1)
             return new Verification(0, TenantMarker: orphan ? "multi+orphan" : "multi");
 
-        return new Verification(0, TenantId: tenantIds.First(), CredentialId: $"{channel}:{entryIds[0]}",
+        return new Verification(0, TenantId: tenantIds.First(), CredentialId: firstKey,
             TenantMarker: orphan ? "orphan_partial" : null);
     }
 

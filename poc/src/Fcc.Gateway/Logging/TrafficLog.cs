@@ -26,8 +26,10 @@ public sealed record TrafficEntry(
 /// </summary>
 public sealed class TrafficLog(EdgeState state)
 {
+    // Con DropWrite, TryWrite devuelve true aunque descarte, y el contador nunca subiría.
+    // Con Wait, TryWrite no espera: devuelve false si el canal está lleno. La llamada sigue sin frenarse.
     private readonly Channel<TrafficEntry> _channel = Channel.CreateBounded<TrafficEntry>(
-        new BoundedChannelOptions(10_000) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+        new BoundedChannelOptions(10_000) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
 
     public void Write(TrafficEntry entry)
     {

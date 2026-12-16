@@ -16,6 +16,11 @@ x-gateway: &gateway
     Edge__PollSeconds: "10"          # SPEC: 30 s; más corto para la demo
     Meta__AppSecret: ${META_APP_SECRET:?Falta META_APP_SECRET en .env}
     Meta__VerifyToken: ${META_VERIFY_TOKEN:?Falta META_VERIFY_TOKEN en .env}
+    Edge__TrustedProxies: "172.16.0.0/12"   # red de Docker (nginx); en AWS, las subredes del ALB
+    # JWT de la API (SPEC-008 RF-02). En local, clave HS256 de desarrollo; en AWS, Jwt__Authority de la identidad de FCC.
+    Jwt__Issuer: fcc-dev
+    Jwt__Audience: fcc-api
+    Jwt__DevSigningKey: ${JWT_DEV_SIGNING_KEY:-}
     Logging__LogLevel__Default: Information
     Logging__LogLevel__Microsoft.AspNetCore: Warning
 
@@ -36,7 +41,7 @@ services:
     volumes:
       - ./db/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
       - ./db/init.sql:/fcc/init.sql:ro
-    ports: ["55432:5432"]
+    ports: ["127.0.0.1:55432:5432"]   # solo esta máquina
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d fcc"]
       interval: 2s
@@ -44,30 +49,31 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["56379:6379"]
+    ports: ["127.0.0.1:56379:6379"]   # solo esta máquina (Redis no tiene clave)
 
   echo:
     build: { context: ., args: { PROJECT: Fcc.EchoBackend } }
     environment:
       Echo__Name: ingest-api-stub
+    ports: ["127.0.0.1:8090:8080"]           # solo para revisar a mano qué recibe el backend; el gateway sigue usando echo:8080
 
   gateway-a:
     <<: *gateway
     environment:
       <<: *gateway-env
       Edge__Replica: gateway-a
-    ports: ["8081:8080"]
+    ports: ["127.0.0.1:8081:8080"]   # solo esta máquina; desde la red se entra por el 8080
 
   gateway-b:
     <<: *gateway
     environment:
       <<: *gateway-env
       Edge__Replica: gateway-b
-    ports: ["8082:8080"]
+    ports: ["127.0.0.1:8082:8080"]   # solo esta máquina; desde la red se entra por el 8080
 
   lb:
     image: nginx:1.27-alpine
     depends_on: [gateway-a, gateway-b]
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]   # solo esta máquina; para compartir, un túnel hacia este puerto

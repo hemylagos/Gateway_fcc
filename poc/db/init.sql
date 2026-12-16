@@ -22,6 +22,7 @@ create table edge.tenant_edge (
 create table edge.cluster (
   cluster_id   text primary key,
   destinations jsonb not null,             -- {"d1": "http://echo:8080"}
+  activity_timeout_ms int not null default 5000,  -- más largo para conexiones persistentes (SignalR)
   updated_at   timestamptz not null default now()
 );
 
@@ -30,7 +31,7 @@ create table edge.route (
   cluster_id    text not null references edge.cluster,
   match_path    text not null,
   match_methods text[],
-  auth_mode     text not null check (auth_mode in ('meta_signature','api_key','connection','none')),
+  auth_mode     text not null check (auth_mode in ('meta_signature','api_key','jwt','jwt_or_api_key','connection','none')),
   route_family  text not null,
   order_num     int  not null default 0,
   enabled       boolean not null default true,
@@ -39,10 +40,13 @@ create table edge.route (
 
 create table edge.channel_binding (
   channel     text not null check (channel in ('whatsapp','messenger','instagram')),
+  -- account: WABA, página o cuenta de IG. phone_number: phone_number_id de WhatsApp.
+  -- WhatsApp se resuelve por número; el WABA solo se usa en eventos que no traen número.
+  id_type     text not null default 'account' check (id_type in ('account','phone_number')),
   external_id text not null,
   tenant_id   uuid not null references edge.tenant_edge,
   active      boolean not null default true,
-  primary key (channel, external_id)
+  primary key (channel, id_type, external_id)
 );
 
 create table edge.api_key (
@@ -114,7 +118,7 @@ insert into edge.plan_limit values
   ('profesional', 'meta_webhook',   1000, 60, true),
   ('profesional', 'client_webhook', 1000, 60, true);
 
-insert into edge.cluster values
+insert into edge.cluster (cluster_id, destinations) values
   ('ingest', '{"d1": "http://echo:8080"}'),
   ('api',    '{"d1": "http://echo:8080"}');
 
@@ -122,15 +126,18 @@ insert into edge.cluster values
 insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family) values
   ('meta-webhook', 'ingest', '/webhooks/meta',          '{POST}', 'meta_signature', 'meta_webhook'),
   ('client-hooks', 'ingest', '/hooks/{connectionId}',   '{POST}', 'connection',     'client_webhook'),
-  ('api-v1',       'api',    '/v1/{**rest}',            null,     'api_key',        'api');
+  ('api-v1',       'api',    '/v1/{**rest}',            null,     'jwt_or_api_key', 'api');
 
 insert into edge.tenant_edge (tenant_id, name, plan_code) values
   ('11111111-1111-1111-1111-111111111111', 'Farmacia Demo A', 'profesional'),
   ('22222222-2222-2222-2222-222222222222', 'Tienda Demo B',   'esencial');
 
-insert into edge.channel_binding values
-  ('whatsapp', '100000000000001', '11111111-1111-1111-1111-111111111111', true),
-  ('whatsapp', '200000000000002', '22222222-2222-2222-2222-222222222222', true);
+insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values
+  -- WABA de cada cliente (eventos sin número) y su número de WhatsApp (mensajes).
+  ('whatsapp', 'account',      '100000000000001', '11111111-1111-1111-1111-111111111111'),
+  ('whatsapp', 'phone_number', '110000000000001', '11111111-1111-1111-1111-111111111111'),
+  ('whatsapp', 'account',      '200000000000002', '22222222-2222-2222-2222-222222222222'),
+  ('whatsapp', 'phone_number', '220000000000002', '22222222-2222-2222-2222-222222222222');
 
 insert into edge.api_key values
   (encode(sha256(convert_to(:'demo_key_a', 'UTF8')), 'hex'), '11111111-1111-1111-1111-111111111111', 'cred-a', true),
