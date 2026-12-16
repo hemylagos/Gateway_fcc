@@ -173,6 +173,8 @@ Start-Sleep -Seconds 2
 Section 'Correcciones del documento de cambios (parte 1)'
 $r = Send-Edge GET "$LB/edge/status"
 Check '/edge/status cerrado en el balanceador -> 404' ($r.Status -eq 404) "$($r.Status)"
+$r = Send-Edge GET "$LB/Edge/status"
+Check '/Edge/status con mayúsculas también cerrado -> 404' ($r.Status -eq 404) "$($r.Status)"
 $r = Send-Edge GET "$A/edge/status"
 Check '/edge/status sigue disponible en la réplica' ($r.Status -eq 200) "$($r.Status)"
 $foreignTrace = '0af7651916cd43dd8448eb211c80319c'

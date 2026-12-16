@@ -17,7 +17,7 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 `demo.ps1` desde una base limpia: **33 de 33 verificaciones OK**.
 
-**Actualización 2026-12-16:** con las correcciones del documento de cambios, JWT y los acuerdos con FCC, la demo tiene 47 verificaciones: **47 de 47 OK, dos corridas seguidas**. Detalle en [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md).
+**Actualización 2026-12-16:** con las correcciones del documento de cambios, JWT y los acuerdos con FCC, la demo tenía 47 verificaciones (**47 de 47 OK, dos corridas seguidas**). Con la segunda revisión (`/Edge/status` con mayúsculas) tiene **48: 48 de 48 OK**. Detalle en [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md).
 
 | Medición | Valor |
 |---|---|

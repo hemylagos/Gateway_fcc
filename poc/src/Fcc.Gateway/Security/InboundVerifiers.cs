@@ -61,7 +61,8 @@ public static class InboundVerifiers
                     entryIds.Add((id.ToString(), phones.Distinct().ToList()));
                 }
         }
-        catch (JsonException)
+        // JSON válido pero con otra forma ([] o entry: [5]): también es 400, no 500.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return Verification.Fail(400, "invalid_json");
         }

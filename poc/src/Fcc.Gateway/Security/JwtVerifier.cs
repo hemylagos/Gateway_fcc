@@ -91,7 +91,25 @@ public sealed class JwtVerifier
             }
         }
 
-        var result = await _handler.ValidateTokenAsync(authorization["Bearer ".Length..].Trim(), parameters);
+        var token = authorization["Bearer ".Length..].Trim();
+        var result = await _handler.ValidateTokenAsync(token, parameters);
+
+        // Llave desconocida: puede ser una rotación en el servidor de identidad.
+        // Se piden las llaves de nuevo y se reintenta una sola vez.
+        if (_oidc is not null && result.Exception is SecurityTokenSignatureKeyNotFoundException)
+        {
+            try
+            {
+                _oidc.RequestRefresh();
+                parameters.IssuerSigningKeys = (await _oidc.GetConfigurationAsync(ct)).SigningKeys;
+            }
+            catch (Exception)
+            {
+                return Verification.Fail(503, "jwks_unavailable");
+            }
+            result = await _handler.ValidateTokenAsync(token, parameters);
+        }
+
         if (!result.IsValid)
             return Verification.Fail(401, result.Exception is SecurityTokenExpiredException ? "token_expired" : "invalid_token");
 

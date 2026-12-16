@@ -1,0 +1,176 @@
+# Guía de validación del gateway en local
+
+Cómo saber si el gateway está bien hecho, probándolo en tu máquina. Sirve para la prueba de concepto (`poc/`) y para la implementación real del gateway: las pruebas solo hablan HTTP y escriben en el esquema `edge`, así que no les importa cómo esté programado por dentro.
+
+Base: criterios de aceptación CA-01 a CA-21 y requisitos RNF-01 a RNF-07 de la [SPEC-008](../specs/SPEC-008-gateway-entrada.md).
+
+---
+
+## 1. Preparar el ambiente
+
+Requisitos: Docker Desktop corriendo y PowerShell.
+
+```powershell
+cd C:\Users\elagos\Desktop\Proyects\Gateway_fcc\poc
+Set-ExecutionPolicy -Scope Process Bypass -Force   # solo afecta a esta ventana
+.\crear-env.ps1                                    # una sola vez: crea .env con secretos aleatorios
+docker compose down -v                             # empieza de cero
+docker compose up -d --build
+```
+
+Esto levanta 6 contenedores: balanceador (`:8080`), dos réplicas del gateway (`:8081` y `:8082`), PostgreSQL, Redis y un backend de prueba (`echo`) que devuelve lo que recibió.
+
+### Si quieres probar la implementación real (no la PoC)
+
+Cambia solo la imagen del gateway en `poc/docker-compose.yml` y deja todo lo demás igual:
+
+```yaml
+x-gateway: &gateway
+  build: { context: ../ruta/al/repo-del-gateway, dockerfile: Dockerfile }
+```
+
+Para que las pruebas automáticas funcionen sin cambios, la implementación real debe cumplir este contrato. Es el mismo que fija la SPEC-008:
+
+| Tema | Qué debe cumplir |
+|---|---|
+| Puerto | Escucha en `8080` dentro del contenedor |
+| Configuración | Lee `ConnectionStrings__Edge`, `ConnectionStrings__Redis`, `Meta__AppSecret`, `Meta__VerifyToken` y `Edge__Replica` |
+| Base de datos | Lee el esquema `edge` (tablas de `poc/db/init.sql`). Si la real usa otro esquema, ajusta `init.sql` |
+| Salud | `GET /healthz` y `GET /readyz` |
+| Estado | `GET /edge/status` con `configVersion`, `routesPublishedAtVersion`, `routes` y `excluded[]` (`kind`, `id`, `error`) |
+| Cabeceras al backend | `X-Fcc-Tenant-Id`, `X-Fcc-Credential-Id`, `X-Fcc-Route-Id`, `X-Fcc-Limit-State`, `traceparent` |
+| Cabecera de respuesta | `X-Correlation-Id` |
+| Errores | JSON `{"error": "<código>", "traceId": "..."}` con los códigos de la sección 3 |
+
+---
+
+## 2. Validación rápida: la prueba automática (unos 2 minutos)
+
+```powershell
+.\demo.ps1
+```
+
+**Está bien si termina con:** `Resultado: 48 OK, 0 con falla`.
+
+Si algo falla, la línea `[FALLA]` dice qué criterio no se cumple y qué respondió el gateway. Para revisarlo a mano, usa la sección 3.
+
+> Si falla solo el límite (`200,200,200,200,429...`), puede ser que la prueba haya caído justo en el cambio de minuto. Vuelve a correrla.
+
+---
+
+## 3. Validación detallada, punto por punto
+
+Carga las pruebas manuales:
+
+```powershell
+. .\probar.ps1
+Ayuda
+```
+
+Marca cada casilla cuando obtengas el resultado esperado.
+
+### A. Arranque y salud
+
+| ✓ | Prueba | Comando | Resultado esperado |
+|---|---|---|---|
+| ☐ | Las dos réplicas están vivas y listas | `Ver-Salud` | 4 × `200`; `/readyz` muestra `version` mayor que 0 |
+| ☐ | Cargó la configuración | `Ver-Estado` | `routes: 3`, `tenants: 2`, `excluded: []`, `listenConnected: true` |
+| ☐ | Sin configuración no recibe tráfico | (revisión de código) | `/readyz` da `503` hasta cargar la configuración |
+
+### B. Seguridad: nadie entra sin credencial válida
+
+| ✓ | Criterio | Comando | Resultado esperado |
+|---|---|---|---|
+| ☐ | CA-03 Suscripción de Meta | `Probar-VerificacionMeta` | `200` con el texto `12345` (el `challenge`) |
+| ☐ | CA-03 Token de suscripción incorrecto | `Probar-VerificacionMeta -TokenMalo` | `403` |
+| ☐ | CA-01 Webhook de Meta válido | `Probar-Meta` | `200`, llega al backend con `X-Fcc-Tenant-Id` del cliente A |
+| ☐ | CA-02 Firma de Meta falsa | `Probar-Meta -FirmaMala` | `401 invalid_signature`; **no** llega al backend |
+| ☐ | CA-04 Número de WhatsApp sin cliente | `Probar-Meta -Numero 999` | `200` con `status: ignored`; **no** llega al backend |
+| ☐ | Evento sin número (por WABA) | `Probar-Meta -SinNumero` | `200`, llega con el tenant A (se resolvió por el WABA) |
+| ☐ | API sin llave | `Probar-Api -Llave ''` | `401 missing_credentials` |
+| ☐ | CA-05 JWT válido | `Probar-Jwt` | `200` con `X-Fcc-Tenant-Id` del cliente A y `X-Fcc-Credential-Id: jwt:consola-A` |
+| ☐ | CA-06 JWT vencido, de otro emisor o sin tenant | `Probar-Jwt -Vencido`, `-OtroEmisor`, `-SinTenant` | `401` (`token_expired`, `invalid_token`, `missing_tenant`) |
+| ☐ | JWT sin firma o con clave ajena | `Probar-Jwt -AlgNone`, `Probar-Jwt -ClaveAjena` | `401 invalid_token` |
+| ☐ | API con llave falsa | `Probar-Api -Llave inventada` | `401 invalid_credentials` |
+| ☐ | CA-20 HMAC estilo Shopify | `Probar-Shopify` | `200` |
+| ☐ | CA-20 Cuerpo alterado | `Probar-Shopify -Alterar` | `401 invalid_signature` |
+| ☐ | CA-20 Firma vencida (más de 5 min) | `demo.ps1` | `401 stale_timestamp` |
+| ☐ | Cuerpo de más de 1 MiB | `Probar-CuerpoGrande` | `413 body_too_large` |
+
+### C. Aislamiento entre clientes (multi-tenant)
+
+| ✓ | Criterio | Comando | Resultado esperado |
+|---|---|---|---|
+| ☐ | CA-05 No se puede falsificar el cliente | `Probar-Api -TenantFalso 22222222-2222-2222-2222-222222222222` | El backend recibe el tenant **A** (el de la llave), no el B que se envió |
+| ☐ | CA-06 Cliente suspendido | `Suspender-Cliente -Cliente A` y luego `Probar-Api` | `403 tenant_suspended` |
+| ☐ | Suspendido en WhatsApp | (con A suspendido) `Probar-Meta` | `200` y **sí** llega al backend con `X-Fcc-Tenant-Status: suspended`: la ingesta lo guarda sin atenderlo, para no perderlo |
+| ☐ | Reactivar | `Suspender-Cliente -Cliente A -Reactivar` y luego `Probar-Api` | `200` |
+
+### D. Cambios sin reiniciar (el bug de YARP)
+
+| ✓ | Criterio | Comando | Resultado esperado |
+|---|---|---|---|
+| ☐ | CA-21 Llave nueva al instante | `Crear-Llave -Llave mia` y luego `Probar-Api -Llave mia` | `200` sin reiniciar nada |
+| ☐ | CA-21 Llave desactivada | `Desactivar-Llave -Llave mia` y luego `Probar-Api -Llave mia` | `401` en menos de 5 s |
+| ☐ | CA-11 / CA-18 Ruta nueva | `Crear-Ruta -Id api-v2 -Ruta '/v2/{**rest}'` | "funcionando en gateway-a y gateway-b en N ms"; **N ≤ 5000** (se espera alrededor de 1000) |
+| ☐ | CA-18 Ruta inválida no rompe nada | `Crear-RutaRota`, luego `Ver-Rutas` y `Probar-Api` | `ruta-rota` sale **EXCLUIDA** en las dos réplicas y `Probar-Api` sigue en `200` |
+| ☐ | CA-17 Cliente nuevo bajo tráfico | `demo.ps1` | Alta en ≤ 5 s y **0 errores** en el tráfico de los demás |
+| ☐ | Limpieza | `Borrar-Ruta api-v2; Borrar-Ruta ruta-rota` | Las rutas vuelven a ser 3 |
+
+### E. Límites del plan
+
+| ✓ | Criterio | Comando | Resultado esperado |
+|---|---|---|---|
+| ☐ | CA-07 Límite compartido entre réplicas | `Probar-Limite` | 5 × `200` y luego `429 plan_limit_exceeded` con `Retry-After` |
+| ☐ | CA-07 Otro cliente no se ve afectado | (justo después) `Probar-Api` | `200` (cliente A) |
+| ☐ | CA-08 WhatsApp nunca se rechaza por límite | `demo.ps1` | Pasa con `X-Fcc-Limit-State: over` |
+| ☐ | Límite global por IP | `Probar-Inundacion` | Las llamadas sin credencial terminan en `429`, pero `/healthz` y Meta siguen en `200` (Meta tiene su propio cupo). Espera un minuto antes de seguir: el cupo de tu IP queda agotado |
+
+### F. Resiliencia: si algo se cae
+
+| ✓ | Criterio | Comando | Resultado esperado |
+|---|---|---|---|
+| ☐ | CA-09 Sin Redis | `Apagar redis` y luego `Probar-Api` | `200` en milisegundos, **no** alrededor de 1 s (lo que pasaba antes de la corrección); `Ver-Estado` muestra `rateLimitDegraded: true`. Para medirlo: `Measure-Command { Probar-Api }` |
+| ☐ | Vuelve Redis | `Encender redis` y luego `Ver-Logs` | Aparece "Redis disponible de nuevo" |
+| ☐ | Sin PostgreSQL | `Apagar postgres` y luego `Probar-Api` | `200`: usa la última configuración buena |
+| ☐ | CA-19 Vuelve PostgreSQL | `Encender postgres`, esperar 5 s y luego `Ver-Estado` | `listenConnected: true` y misma `configVersion` en las dos réplicas |
+| ☐ | Cae una réplica | `Apagar gateway-a`, luego `Probar-Api` varias veces | Todas `200`, atendidas por `gateway-b` |
+| ☐ | Vuelve la réplica | `Encender gateway-a` y luego `Ver-Salud` | 4 × `200` |
+
+### G. Trazabilidad
+
+| ✓ | Criterio | Cómo | Resultado esperado |
+|---|---|---|---|
+| ☐ | Cada llamada tiene su traza | `Probar-Api` | El backend recibe `traceparent` y la respuesta trae `X-Correlation-Id` con el mismo id |
+| ☐ | Cada llamada queda registrada | `Ver-Logs` | Líneas `TRAFFIC {...}` con `tenantId`, `routeId`, `status` y `durationMs` |
+| ☐ | RNF-07 Sin secretos en los registros | `Ver-Logs -Lineas 200` | No aparece ninguna llave, firma ni valor del `.env` |
+
+---
+
+## 4. Lo que NO se puede validar con la PoC local
+
+Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" debe cubrirlos**, con su propia prueba:
+
+| Criterio | Por qué no está aquí | Cómo validarlo |
+|---|---|---|
+| CA-05 / CA-06 con **JWT** | La PoC solo implementa API key | Pruebas con JWT válido, vencido, de otro emisor y con `alg=none` |
+| CA-10 Sin SQS | La PoC registra en consola, no en SQS | LocalStack o SQS real, apagándolo durante el tráfico |
+| CA-12 Reinicio sin PostgreSQL | Falta decidir: caché en disco o fallar de forma ordenada | Según lo que se decida en la revisión |
+| CA-13 Enmascarado en S3 | La PoC no guarda cuerpos | Revisar el objeto en S3 |
+| CA-14 / CA-15 Carga y caída de réplica en AWS | Una laptop no representa producción | k6 o NBomber en AWS, con percentiles |
+| RNF-01 ≤ 10 ms p99 / RNF-02 ≤ 250 ms p99 | Igual que la anterior | Informe de carga |
+| CA-16 Aislamiento en métricas y trazas | Revisión, no prueba | Lista de verificación de la SPEC |
+| `/edge/status` cerrado a internet | En local, el balanceador responde 404 en `/edge/` con cualquier mezcla de mayúsculas; solo se ve por 8081 y 8082 | Comprobar que el ALB o el WAF lo bloquean, también con mayúsculas (`/Edge/status`) |
+
+---
+
+## 5. Cómo saber si "está bien"
+
+El gateway está bien en local si se cumplen las cuatro condiciones:
+
+1. `.\demo.ps1` da **48 OK, 0 con falla**, dos veces seguidas.
+2. Todas las casillas de la sección 3 están marcadas.
+3. En `Ver-Logs` no hay excepciones (`fail:` o `Exception`) durante las pruebas, salvo las esperadas cuando apagas Redis o PostgreSQL.
+4. Después de apagar y encender cada pieza, `Ver-Estado` vuelve a mostrar la misma `configVersion` en `gateway-a` y en `gateway-b`.
+
+Y está listo para producción cuando, además, se cubre la sección 4.
