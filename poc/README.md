@@ -1,0 +1,105 @@
+# Prueba de concepto · Gateway de entrada FCC
+
+Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propio-yarp.md) y la [SPEC-008](../docs/specs/SPEC-008-gateway-entrada.md) antes de construir el gateway definitivo.
+
+## Qué demuestra
+
+| Pregunta | Cómo se prueba | Criterio |
+|---|---|---|
+| ¿Se puede dar de alta un cliente **sin reiniciar** el gateway? | `INSERT` en `edge` con 2 réplicas bajo tráfico; ambas lo atienden en ≤ 5 s | CA-17 |
+| ¿Una ruta nueva se reconoce sin reinicio, aunque venga junto a una inválida? | Ruta válida + ruta rota en la misma transacción | CA-18 |
+| ¿El gateway resuelve el tenant de Meta sin credencial? | Firma `X-Hub-Signature-256` + `entry[].id` → `channel_binding` | CA-01 a CA-04 |
+| ¿Es compatible con distintos sistemas de clientes sin código? | HMAC estilo Shopify (base64), HMAC genérico (hex, prefijo, marca de tiempo), API key con rotación | CA-20, CA-21 |
+| ¿Los límites funcionan con varias réplicas? | Contador compartido en Redis; webhooks de Meta nunca se rechazan | CA-07, CA-08 |
+| ¿Sobrevive a caídas? | Se apagan Redis, PostgreSQL y una réplica durante la demo | CA-09, CA-12, CA-14, CA-19 |
+
+## Resultado (2026-12-14)
+
+`demo.ps1` desde una base limpia: **33 de 33 verificaciones OK**.
+
+| Medición | Valor |
+|---|---|
+| Alta de un cliente nuevo visible en las 2 réplicas, sin reinicio | 744 ms (meta ≤ 5 s) |
+| Tráfico de otro tenant durante el alta | 1678 llamadas, 0 errores |
+| Ruta nueva activa en las 2 réplicas, con una ruta inválida en el mismo cambio | 714 ms; la inválida excluida y reportada |
+| Webhooks con una réplica apagada | 20 de 20 entregados |
+
+**Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
+
+Son mediciones en una sola máquina con Docker Desktop; no reemplazan la prueba de carga en AWS (SPEC-008 CA-14 y CA-15).
+
+## Cómo correrla
+
+Requisitos: Docker Desktop corriendo.
+
+**Secretos.** Ningún secreto está escrito en el repositorio. Las claves de PostgreSQL, el app secret y el verify token de Meta, las API keys de prueba y los secretos HMAC se leen de un archivo `.env` que **no se sube a git** (está en `.gitignore`). `.env.example` es la plantilla. La primera vez, genera el tuyo con valores aleatorios:
+
+```powershell
+cd poc
+Set-ExecutionPolicy -Scope Process Bypass -Force   # solo si Windows bloquea los scripts; afecta solo a esta ventana
+.\crear-env.ps1
+```
+
+Luego levanta todo y corre la demo:
+
+```powershell
+docker compose up -d --build
+.\demo.ps1
+```
+
+Si cambias el `.env` después de crear la base, recréala: `docker compose down -v; docker compose up -d --build`.
+
+Para probar a mano, una cosa a la vez: `. .\probar.ps1` y luego `Ayuda`.
+
+| Servicio | URL |
+|---|---|
+| Balanceador (hace de ALB) | http://localhost:8080 |
+| Réplica a / b | http://localhost:8081 · http://localhost:8082 |
+| Estado de una réplica | http://localhost:8081/edge/status |
+| PostgreSQL | `localhost:55432` (usuario `postgres`, clave `POSTGRES_PASSWORD` de tu `.env`) |
+
+Ver el registro de tráfico:
+
+```powershell
+docker compose logs -f gateway-a gateway-b
+```
+
+Apagar todo y borrar datos:
+
+```powershell
+docker compose down -v
+```
+
+## Cómo está armado
+
+```
+src/Fcc.Gateway/
+  Edge/EdgeProxyConfigProvider.cs   IProxyConfig nueva en cada publicación; cancela el token VIEJO después del cambio
+  Edge/EdgeConfigLoader.cs          LISTEN/NOTIFY + consulta periódica, validación por elemento, last-known-good
+  Edge/EdgeModels.cs                EdgeData: datos de clientes en FrozenDictionary, reemplazo atómico
+  Security/InboundVerifiers.cs      Meta, API key, HMAC configurable
+  RateLimiting/TenantRateLimiter.cs Redis (Lua) con caída a límite local
+  Pipeline/EdgeMiddleware.cs        limpieza X-Fcc-* → verificación → tenant → límite → encabezados → reenvío → registro
+  Logging/TrafficLog.cs             canal acotado; descarta el registro, nunca la llamada
+src/Fcc.EchoBackend/                hace de ingesta y de API: devuelve lo que recibió
+db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
+db/init.sh                          pasa los secretos del .env a init.sql al crear la base
+.env.example / crear-env.ps1        plantilla de secretos y generador del .env local (el .env no se sube)
+env.ps1                             lee el .env para demo.ps1 y probar.ps1
+probar.ps1                          pruebas manuales, una por una
+```
+
+## Qué NO cubre (queda para la implementación real)
+
+- JWT de la identidad de FCC (SPEC-005): aquí la API usa API key.
+- Inbox durable, idempotencia por `wamid` y debounce (SPEC-009): el backend de prueba solo responde.
+- Registro a SQS + tabla particionada + S3 con enmascarado: aquí se escribe a la consola.
+- OpenTelemetry con exportador y *span link* de la traza externa.
+- Secretos en AWS Secrets Manager: aquí están en `edge.dev_secret`.
+- Caché de configuración en disco para arrancar con PostgreSQL caído (CA-12, pendiente de decisión).
+- Limpieza del diccionario local de límites degradados (crece mientras Redis está caído).
+- Pruebas de carga y percentiles (RNF-01, RNF-02).
+
+
+
+//RESULTADOS DE LA PRUEBA

@@ -1,0 +1,25 @@
+# --- Secretos locales: NUNCA se suben ---
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key
+secrets*.json
+
+# --- Compilación y herramientas ---
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+TestResults/
+
+# --- Documento interno de producto (queda solo en local) ---
+Plan de Producto FCC.html
+Plan de Producto FCC_files/
+
+# --- Postman local: variables globales y entornos suelen guardar tokens y llaves ---
+.postman/
+postman/globals/
+postman/environments/

@@ -1,0 +1,6 @@
+**/bin/
+**/obj/
+**/.vs/
+*.md
+demo.ps1
+.env

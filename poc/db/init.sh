@@ -1,0 +1,23 @@
+#!/bin/sh
+# Lo ejecuta PostgreSQL la primera vez que crea la base (carpeta /docker-entrypoint-initdb.d).
+# Pasa los secretos del archivo .env a init.sql como variables de psql, para que
+# ningún secreto quede escrito en el repositorio.
+set -e
+
+for v in GATEWAY_DB_PASSWORD DEMO_KEY_A DEMO_KEY_B HOOK_KEY_1 HOOK_KEY_2 SHOPIFY_SECRET_A GENERIC_SECRET_B; do
+  eval "val=\${$v:-}"
+  if [ -z "$val" ]; then
+    echo "init.sh: falta la variable $v (revisa el archivo .env)" >&2
+    exit 1
+  fi
+done
+
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
+  -v gateway_db_password="$GATEWAY_DB_PASSWORD" \
+  -v demo_key_a="$DEMO_KEY_A" \
+  -v demo_key_b="$DEMO_KEY_B" \
+  -v hook_key_1="$HOOK_KEY_1" \
+  -v hook_key_2="$HOOK_KEY_2" \
+  -v shopify_secret_a="$SHOPIFY_SECRET_A" \
+  -v generic_secret_b="$GENERIC_SECRET_B" \
+  -f /fcc/init.sql

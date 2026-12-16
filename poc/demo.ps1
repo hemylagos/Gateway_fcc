@@ -1,0 +1,269 @@
+﻿# Demo de la prueba de concepto del gateway FCC.
+# Requisito: docker compose up -d --build (desde la carpeta poc).
+# Compatible con Windows PowerShell 5.1 y PowerShell 7.
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Net.Http
+$client = New-Object System.Net.Http.HttpClient
+$client.Timeout = [TimeSpan]::FromSeconds(10)
+
+$LB = 'http://localhost:8080'
+$A  = 'http://localhost:8081'
+$B  = 'http://localhost:8082'
+# Secretos: se leen del archivo .env (no se sube a git). Ver crear-env.ps1.
+. (Join-Path $PSScriptRoot 'env.ps1')
+$Secrets = Read-DotEnv
+$MetaSecret = $Secrets.META_APP_SECRET
+$KeyA = $Secrets.DEMO_KEY_A
+$KeyB = $Secrets.DEMO_KEY_B
+$HookKey1 = $Secrets.HOOK_KEY_1
+$HookKey2 = $Secrets.HOOK_KEY_2
+$script:Pass = 0
+$script:Fail = 0
+
+function Send-Edge {
+    param([string]$Method, [string]$Url, [string]$Body = $null, [hashtable]$Headers = @{})
+    $req = New-Object System.Net.Http.HttpRequestMessage ([System.Net.Http.HttpMethod]::new($Method)), $Url
+    if ($Body) { $req.Content = New-Object System.Net.Http.StringContent $Body, ([Text.Encoding]::UTF8), 'application/json' }
+    foreach ($k in $Headers.Keys) { [void]$req.Headers.TryAddWithoutValidation($k, [string]$Headers[$k]) }
+    try {
+        $res = $client.SendAsync($req).GetAwaiter().GetResult()
+        $text = $res.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        $json = $null
+        try { $json = $text | ConvertFrom-Json } catch { }
+        return [pscustomobject]@{ Status = [int]$res.StatusCode; Text = $text; Json = $json; Headers = $res.Headers }
+    } catch {
+        return [pscustomobject]@{ Status = 0; Text = $_.Exception.Message; Json = $null; Headers = $null }
+    }
+}
+
+function Hmac([string]$Secret, [string]$Data, [string]$Algo = 'sha256') {
+    $key = [Text.Encoding]::UTF8.GetBytes($Secret)
+    if ($Algo -eq 'sha1') { $h = New-Object System.Security.Cryptography.HMACSHA1 (, $key) }
+    else { $h = New-Object System.Security.Cryptography.HMACSHA256 (, $key) }
+    return $h.ComputeHash([Text.Encoding]::UTF8.GetBytes($Data))
+}
+function Hex([byte[]]$b) { return (($b | ForEach-Object { $_.ToString('x2') }) -join '') }
+
+function Meta-Body([string]$WabaId, [string]$Text = 'hola, quiero panadol') {
+    return '{"object":"whatsapp_business_account","entry":[{"id":"' + $WabaId + '","changes":[{"field":"messages","value":{"metadata":{"phone_number_id":"1"},"messages":[{"id":"wamid.' + [guid]::NewGuid() + '","type":"text","text":{"body":"' + $Text + '"}}]}}]}]}'
+}
+function Meta-Headers([string]$Body) { return @{ 'X-Hub-Signature-256' = 'sha256=' + (Hex (Hmac $MetaSecret $Body)) } }
+
+function Psql([string]$Sql) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $Sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d fcc | Out-Null
+    $code = $LASTEXITCODE; $ErrorActionPreference = $old
+    if ($code -ne 0) { throw "psql falló: $Sql" }
+}
+
+function Compose {
+    # Windows PowerShell 5.1 trata el stderr de docker como error; aquí se ignora a propósito.
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & docker compose @args 2>&1 | Out-Null
+    $ErrorActionPreference = $old
+}
+
+function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
+    if ($Ok) { $script:Pass++; Write-Host "  [OK]   $Name" -ForegroundColor Green }
+    else { $script:Fail++; Write-Host "  [FALLA] $Name  $Detail" -ForegroundColor Red }
+}
+
+function Section([string]$Title) { Write-Host ''; Write-Host "== $Title" -ForegroundColor Cyan }
+
+# Espera a que ambas réplicas tengan configuración.
+Section 'Arranque'
+$deadline = (Get-Date).AddSeconds(60)
+do {
+    $ra = Send-Edge GET "$A/readyz"; $rb = Send-Edge GET "$B/readyz"
+    if ($ra.Status -eq 200 -and $rb.Status -eq 200) { break }
+    Start-Sleep -Milliseconds 500
+} while ((Get-Date) -lt $deadline)
+Check 'Las dos réplicas están listas' ($ra.Status -eq 200 -and $rb.Status -eq 200) "$($ra.Status) / $($rb.Status)"
+
+# ---------------------------------------------------------------------------
+Section 'Meta: verificación y firma (CA-01 a CA-04)'
+$r = Send-Edge GET "$LB/webhooks/meta?hub.mode=subscribe&hub.verify_token=$([uri]::EscapeDataString($Secrets.META_VERIFY_TOKEN))&hub.challenge=12345"
+Check 'GET de verificación devuelve el challenge' ($r.Status -eq 200 -and $r.Text -eq '12345') $r.Text
+$r = Send-Edge GET "$LB/webhooks/meta?hub.mode=subscribe&hub.verify_token=malo&hub.challenge=12345"
+Check 'GET con verify_token incorrecto -> 403' ($r.Status -eq 403)
+
+$body = Meta-Body '100000000000001'
+$r = Send-Edge POST "$LB/webhooks/meta" $body (Meta-Headers $body)
+Check 'Webhook firmado llega al backend con su tenant' ($r.Status -eq 200 -and $r.Json.fcc.'X-Fcc-Tenant-Id' -eq '11111111-1111-1111-1111-111111111111') $r.Text
+Check 'El backend recibe traceparent y coincide con X-Correlation-Id' ($r.Json.traceparent -like "*$($r.Headers.GetValues('X-Correlation-Id') | Select-Object -First 1)*") $r.Json.traceparent
+
+$r = Send-Edge POST "$LB/webhooks/meta" $body @{ 'X-Hub-Signature-256' = 'sha256=' + ('0' * 64) }
+Check 'Firma inválida -> 401 y no se reenvía' ($r.Status -eq 401 -and $r.Json.error -eq 'invalid_signature') $r.Text
+
+$orphan = Meta-Body '999999999999999'
+$r = Send-Edge POST "$LB/webhooks/meta" $orphan (Meta-Headers $orphan)
+Check 'Canal sin vínculo -> 200 ignorado, no se reenvía' ($r.Status -eq 200 -and $r.Json.status -eq 'ignored' -and -not $r.Json.backend) $r.Text
+
+# ---------------------------------------------------------------------------
+Section 'Encabezados internos y API key (CA-05, CA-06)'
+$r = Send-Edge GET "$LB/v1/contacts" $null @{ 'X-Api-Key' = $KeyA; 'X-Fcc-Tenant-Id' = '22222222-2222-2222-2222-222222222222' }
+Check 'Un X-Fcc-Tenant-Id falso se descarta; manda la credencial' ($r.Json.fcc.'X-Fcc-Tenant-Id' -eq '11111111-1111-1111-1111-111111111111') $r.Text
+$r = Send-Edge GET "$LB/v1/contacts" $null @{ 'X-Api-Key' = 'no-existe' }
+Check 'API key inválida -> 401' ($r.Status -eq 401)
+
+# ---------------------------------------------------------------------------
+Section 'Webhooks de sistemas de clientes: HMAC y API key (CA-20, CA-21)'
+$hook = '{"id":1001,"total":"25.00"}'
+$sig = [Convert]::ToBase64String((Hmac $Secrets.SHOPIFY_SECRET_A $hook))
+$r = Send-Edge POST "$LB/hooks/conn_shopify_a" $hook @{ 'X-Shopify-Hmac-Sha256' = $sig }
+Check 'HMAC estilo Shopify (base64) aceptado' ($r.Status -eq 200 -and $r.Json.fcc.'X-Fcc-Tenant-Id' -eq '11111111-1111-1111-1111-111111111111') $r.Text
+$r = Send-Edge POST "$LB/hooks/conn_shopify_a" ($hook + ' ') @{ 'X-Shopify-Hmac-Sha256' = $sig }
+Check 'Cuerpo alterado -> 401' ($r.Status -eq 401)
+
+$ts = [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$sig = 'sha256=' + (Hex (Hmac $Secrets.GENERIC_SECRET_B "$ts.$hook"))
+$r = Send-Edge POST "$LB/hooks/conn_generic_b" $hook @{ 'X-Signature' = $sig; 'X-Timestamp' = $ts }
+Check 'HMAC genérico (hex, prefijo y marca de tiempo) aceptado' ($r.Status -eq 200) $r.Text
+$old = [string]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 900)
+$sig = 'sha256=' + (Hex (Hmac $Secrets.GENERIC_SECRET_B "$old.$hook"))
+$r = Send-Edge POST "$LB/hooks/conn_generic_b" $hook @{ 'X-Signature' = $sig; 'X-Timestamp' = $old }
+Check 'Marca de tiempo vencida -> 401 stale_timestamp' ($r.Status -eq 401 -and $r.Json.error -eq 'stale_timestamp') $r.Text
+
+$r1 = Send-Edge POST "$LB/hooks/conn_apikey_a" $hook @{ 'X-Api-Key' = $HookKey1 }
+$r2 = Send-Edge POST "$LB/hooks/conn_apikey_a" $hook @{ 'X-Api-Key' = $HookKey2 }
+Check 'Dos API keys activas aceptadas (rotación)' ($r1.Status -eq 200 -and $r2.Status -eq 200)
+Psql "update edge.inbound_connection set key_hashes = array[encode(sha256(convert_to('$HookKey2','UTF8')),'hex')] where connection_id = 'conn_apikey_a';"
+Start-Sleep -Seconds 2
+$r1a = Send-Edge POST "$A/hooks/conn_apikey_a" $hook @{ 'X-Api-Key' = $HookKey1 }
+$r1b = Send-Edge POST "$B/hooks/conn_apikey_a" $hook @{ 'X-Api-Key' = $HookKey1 }
+$r2 = Send-Edge POST "$LB/hooks/conn_apikey_a" $hook @{ 'X-Api-Key' = $HookKey2 }
+Check 'Clave retirada rechazada en ambas réplicas, la otra sigue' ($r1a.Status -eq 401 -and $r1b.Status -eq 401 -and $r2.Status -eq 200)
+$r = Send-Edge POST "$LB/hooks/conn_no_existe" $hook
+Check 'Conexión desconocida -> 404' ($r.Status -eq 404)
+
+# ---------------------------------------------------------------------------
+Section 'Alta de un cliente nuevo SIN reinicio, bajo tráfico (CA-17)'
+$newTenant = [guid]::NewGuid().ToString()
+$newWaba = '3' + (Get-Random -Minimum 10000000000000 -Maximum 99999999999999)
+$newBody = Meta-Body $newWaba
+$before = Send-Edge POST "$A/webhooks/meta" $newBody (Meta-Headers $newBody)
+Check 'Antes del alta, su WABA es huérfano' ($before.Json.status -eq 'ignored')
+
+# Tráfico de fondo de otro tenant durante el alta
+$bgJob = Start-Job -ScriptBlock {
+    param($Url, $Secret)
+    Add-Type -AssemblyName System.Net.Http
+    $c = New-Object System.Net.Http.HttpClient
+    $errors = 0; $n = 0
+    $end = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $end) {
+        $b = '{"object":"whatsapp_business_account","entry":[{"id":"100000000000001"}]}'
+        $h = New-Object System.Security.Cryptography.HMACSHA256 (, [Text.Encoding]::UTF8.GetBytes($Secret))
+        $sig = 'sha256=' + (($h.ComputeHash([Text.Encoding]::UTF8.GetBytes($b)) | ForEach-Object { $_.ToString('x2') }) -join '')
+        $req = New-Object System.Net.Http.HttpRequestMessage ([System.Net.Http.HttpMethod]::Post), $Url
+        $req.Content = New-Object System.Net.Http.StringContent $b, ([Text.Encoding]::UTF8), 'application/json'
+        [void]$req.Headers.TryAddWithoutValidation('X-Hub-Signature-256', $sig)
+        try { $res = $c.SendAsync($req).GetAwaiter().GetResult(); if ([int]$res.StatusCode -ne 200) { $errors++ } } catch { $errors++ }
+        $n++
+    }
+    return "$n,$errors"
+} -ArgumentList "$LB/webhooks/meta", $MetaSecret
+
+Start-Sleep -Seconds 1
+$t0 = Get-Date
+Psql @"
+begin;
+insert into edge.tenant_edge (tenant_id, name, plan_code) values ('$newTenant', 'Cliente nuevo', 'profesional');
+insert into edge.channel_binding values ('whatsapp', '$newWaba', '$newTenant', true);
+insert into edge.api_key values (encode(sha256('key-$newTenant'),'hex'), '$newTenant', 'cred-new', true);
+commit;
+"@
+$okA = $false; $okB = $false
+while (((Get-Date) - $t0).TotalSeconds -lt 10 -and -not ($okA -and $okB)) {
+    if (-not $okA) { $x = Send-Edge POST "$A/webhooks/meta" $newBody (Meta-Headers $newBody); $okA = ($x.Json.fcc.'X-Fcc-Tenant-Id' -eq $newTenant) }
+    if (-not $okB) { $x = Send-Edge POST "$B/webhooks/meta" $newBody (Meta-Headers $newBody); $okB = ($x.Json.fcc.'X-Fcc-Tenant-Id' -eq $newTenant) }
+    if (-not ($okA -and $okB)) { Start-Sleep -Milliseconds 100 }
+}
+$ms = [int]((Get-Date) - $t0).TotalMilliseconds
+Check "Las dos réplicas atienden al cliente nuevo en $ms ms (meta <= 5000)" ($okA -and $okB -and $ms -le 5000)
+$api = Send-Edge GET "$LB/v1/orders" $null @{ 'X-Api-Key' = "key-$newTenant" }
+Check 'Su API key funciona de inmediato' ($api.Status -eq 200)
+$bg = (Receive-Job $bgJob -Wait -AutoRemoveJob) -split ','
+Check "El tráfico de los demás no tuvo errores durante el alta ($($bg[0]) llamadas)" ([int]$bg[1] -eq 0) "errores: $($bg[1])"
+
+$sa = (Send-Edge GET "$A/edge/status").Json; $sb = (Send-Edge GET "$B/edge/status").Json
+Check 'El alta no republicó rutas de YARP (solo datos)' ($sa.routesPublishedAtVersion -lt $sa.configVersion) "rutas v$($sa.routesPublishedAtVersion) / config v$($sa.configVersion)"
+Check 'Ambas réplicas en la misma versión de configuración' ($sa.configVersion -eq $sb.configVersion) "$($sa.configVersion) / $($sb.configVersion)"
+
+# ---------------------------------------------------------------------------
+Section 'Ruta nueva válida + ruta inválida en el mismo cambio (CA-18)'
+$t0 = Get-Date
+Psql @"
+begin;
+insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family)
+  values ('api-v2-preview', 'api', '/v2/{**rest}', null, 'api_key', 'api');
+insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family)
+  values ('ruta-rota', 'api', '/rota/{**todo}/{x}', null, 'none', 'api');
+commit;
+"@
+$okA = $false; $okB = $false
+while (((Get-Date) - $t0).TotalSeconds -lt 10 -and -not ($okA -and $okB)) {
+    $okA = (Send-Edge GET "$A/v2/ping" $null @{ 'X-Api-Key' = $KeyA }).Status -eq 200
+    $okB = (Send-Edge GET "$B/v2/ping" $null @{ 'X-Api-Key' = $KeyA }).Status -eq 200
+    if (-not ($okA -and $okB)) { Start-Sleep -Milliseconds 100 }
+}
+$ms = [int]((Get-Date) - $t0).TotalMilliseconds
+Check "Ruta nueva activa en las dos réplicas en $ms ms, sin reinicio" ($okA -and $okB -and $ms -le 5000)
+$sa = (Send-Edge GET "$A/edge/status").Json
+Check 'La ruta inválida quedó excluida y reportada' (@($sa.excluded | Where-Object { $_.id -eq 'ruta-rota' }).Count -eq 1) ($sa.excluded | ConvertTo-Json -Compress)
+Check 'Las rutas anteriores siguen funcionando' ((Send-Edge GET "$LB/v1/x" $null @{ 'X-Api-Key' = $KeyA }).Status -eq 200)
+Psql "delete from edge.route where route_id in ('api-v2-preview','ruta-rota');"
+
+# ---------------------------------------------------------------------------
+Section 'Límites del plan entre réplicas (CA-07, CA-08)'
+Start-Sleep -Seconds 1
+$codes = @()
+for ($i = 1; $i -le 6; $i++) {
+    $target = if ($i % 2) { $A } else { $B }
+    $codes += (Send-Edge GET "$target/v1/ping" $null @{ 'X-Api-Key' = $KeyB }).Status
+}
+Check "Plan esencial (5/min) repartido entre a y b: $($codes -join ',')" (($codes[0..4] | Where-Object { $_ -ne 200 }).Count -eq 0 -and $codes[5] -eq 429)
+$ra = Send-Edge GET "$LB/v1/ping" $null @{ 'X-Api-Key' = $KeyA }
+Check 'El tenant A no se ve afectado' ($ra.Status -eq 200)
+$mb = $null
+for ($i = 1; $i -le 5; $i++) { $b5 = Meta-Body '200000000000002'; $mb = Send-Edge POST "$LB/webhooks/meta" $b5 (Meta-Headers $b5) }
+Check 'Meta sobre el límite NO se rechaza: pasa marcado over' ($mb.Status -eq 200 -and $mb.Json.fcc.'X-Fcc-Limit-State' -eq 'over') $mb.Text
+
+# ---------------------------------------------------------------------------
+Section 'Caídas de dependencias (CA-09, CA-19, CA-14 simplificado)'
+Compose stop redis
+$r = Send-Edge GET "$LB/v1/ping" $null @{ 'X-Api-Key' = $KeyA }
+$sa = (Send-Edge GET "$A/edge/status").Json
+Check 'Sin Redis el tráfico sigue (límite local degradado)' ($r.Status -eq 200) $r.Text
+Compose start redis
+
+Compose stop postgres
+$b1 = Meta-Body '100000000000001'
+$r = Send-Edge POST "$LB/webhooks/meta" $b1 (Meta-Headers $b1)
+Check 'Sin PostgreSQL el gateway sigue con la última configuración buena' ($r.Status -eq 200 -and $r.Json.backend) $r.Text
+Compose start postgres
+$deadline = (Get-Date).AddSeconds(40)
+do { Start-Sleep -Seconds 1; $sa = (Send-Edge GET "$A/edge/status").Json } while (-not $sa.listenConnected -and (Get-Date) -lt $deadline)
+Check 'Al volver PostgreSQL, LISTEN se reconecta solo' ($sa.listenConnected)
+Psql "update edge.tenant_edge set name = name where tenant_id = '11111111-1111-1111-1111-111111111111';"
+Start-Sleep -Seconds 2
+$sa = (Send-Edge GET "$A/edge/status").Json; $sb = (Send-Edge GET "$B/edge/status").Json
+Check 'Tras la reconexión, ambas réplicas vuelven a la misma versión' ($sa.configVersion -eq $sb.configVersion) "$($sa.configVersion) / $($sb.configVersion)"
+
+Compose stop gateway-a
+$errors = 0
+for ($i = 1; $i -le 20; $i++) {
+    $bx = Meta-Body '100000000000001'
+    $r = Send-Edge POST "$LB/webhooks/meta" $bx (Meta-Headers $bx)
+    if ($r.Status -ne 200 -or -not $r.Json.backend) { $errors++ }
+}
+Check 'Con una réplica apagada, 20 de 20 webhooks llegan por la otra' ($errors -eq 0) "errores: $errors"
+Compose start gateway-a
+
+# Limpieza de los cambios de la demo
+Psql "update edge.inbound_connection set key_hashes = array[encode(sha256(convert_to('$HookKey1','UTF8')),'hex'), encode(sha256(convert_to('$HookKey2','UTF8')),'hex')] where connection_id = 'conn_apikey_a';"
+
+Write-Host ''
+$color = if ($script:Fail -eq 0) { 'Green' } else { 'Red' }
+Write-Host "Resultado: $script:Pass OK, $script:Fail con falla" -ForegroundColor $color

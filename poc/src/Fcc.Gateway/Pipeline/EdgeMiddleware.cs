@@ -1,0 +1,153 @@
+using System.Diagnostics;
+using Fcc.Gateway.Edge;
+using Fcc.Gateway.Logging;
+using Fcc.Gateway.RateLimiting;
+using Fcc.Gateway.Security;
+using Yarp.ReverseProxy.Model;
+
+namespace Fcc.Gateway.Pipeline;
+
+/// <summary>
+/// Pipeline del gateway dentro de YARP (SPEC-008 §6), en este orden:
+/// limpieza de X-Fcc-* → verificación según auth_mode → estado del tenant → límite del plan
+/// → encabezados internos → reenvío → registro.
+/// No contiene lógica de ningún cliente ni industria: todo sale de la configuración del esquema edge.
+/// </summary>
+public sealed class EdgeMiddleware(
+    RequestDelegate next,
+    EdgeState state,
+    TenantRateLimiter limiter,
+    TrafficLog log,
+    IConfiguration configuration)
+{
+    private const int MaxBodyBytes = 1024 * 1024;
+
+    public async Task InvokeAsync(HttpContext ctx)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var route = ctx.GetReverseProxyFeature().Route.Config;
+        var authMode = route.Metadata?.GetValueOrDefault("auth_mode") ?? "none";
+        var family = route.Metadata?.GetValueOrDefault("route_family") ?? "default";
+        var traceId = Activity.Current?.TraceId.ToString() ?? ctx.TraceIdentifier;
+        var data = state.Data;                       // una sola foto para toda la llamada
+
+        ctx.Response.Headers["X-Correlation-Id"] = traceId;
+        Verification verification = new(0);
+        string? limitState = null;
+
+        try
+        {
+            // 1. Nadie de afuera puede inyectar encabezados internos.
+            foreach (var key in ctx.Request.Headers.Keys.Where(k => k.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase)).ToList())
+                ctx.Request.Headers.Remove(key);
+
+            // 2. Cuerpo crudo, solo si la estrategia firma el cuerpo.
+            byte[] body = [];
+            if (authMode is "meta_signature" or "connection")
+            {
+                var read = await ReadBodyAsync(ctx);
+                if (read is null)
+                {
+                    verification = Verification.Fail(413, "body_too_large");
+                    await RespondAsync(ctx, verification, traceId);
+                    return;
+                }
+                body = read;
+            }
+
+            // 3. Identificar y verificar.
+            verification = authMode switch
+            {
+                "meta_signature" => InboundVerifiers.Meta(body, ctx.Request.Headers["X-Hub-Signature-256"],
+                    configuration["Meta:AppSecret"] ?? "", data),
+                "api_key" => InboundVerifiers.ApiKey(ctx.Request.Headers["X-Api-Key"], data),
+                "connection" => InboundVerifiers.Connection(ctx.Request.RouteValues["connectionId"]?.ToString(),
+                    body, ctx.Request.Headers, data, DateTimeOffset.UtcNow),
+                _ => new Verification(0),
+            };
+
+            // 4. Estado del tenant.
+            TenantEdge? tenant = null;
+            if (verification.Continue && verification.TenantId is { } tenantId)
+            {
+                if (!data.Tenants.TryGetValue(tenantId, out tenant))
+                    verification = verification with { StatusCode = 403, Error = "unknown_tenant" };
+                else if (!tenant.IsActive)
+                    // Meta: 200 sin reenviar para que no reintente; resto: 403.
+                    verification = verification with
+                    {
+                        StatusCode = authMode == "meta_signature" ? 200 : 403,
+                        Error = "tenant_suspended",
+                    };
+            }
+
+            // 5. Límite del plan.
+            if (verification.Continue && tenant is not null)
+            {
+                var (st, limit, _) = await limiter.CheckAsync(tenant, family);
+                limitState = st == LimitState.Over ? "over" : "ok";
+                if (st == LimitState.Over && authMode != "meta_signature")
+                {
+                    // Los webhooks de Meta nunca se rechazan por plan: se marcan y se dejan pasar (ADR-021 D4).
+                    var reset = limit!.WindowSeconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds() % limit.WindowSeconds;
+                    ctx.Response.Headers.RetryAfter = reset.ToString();
+                    ctx.Response.Headers["RateLimit-Limit"] = limit.Permits.ToString();
+                    ctx.Response.Headers["RateLimit-Remaining"] = "0";
+                    ctx.Response.Headers["RateLimit-Reset"] = reset.ToString();
+                    limitState = "rejected";
+                    verification = verification with { StatusCode = 429, Error = "plan_limit_exceeded" };
+                }
+            }
+
+            if (!verification.Continue)
+            {
+                await RespondAsync(ctx, verification, traceId);
+                return;
+            }
+
+            // 6. Encabezados internos para los servicios de atrás.
+            if (verification.TenantId is { } t) ctx.Request.Headers["X-Fcc-Tenant-Id"] = t.ToString();
+            if (verification.CredentialId is { } cred) ctx.Request.Headers["X-Fcc-Credential-Id"] = cred;
+            if (verification.TenantMarker is { } marker) ctx.Request.Headers["X-Fcc-Tenant-Marker"] = marker;
+            ctx.Request.Headers["X-Fcc-Route-Id"] = route.RouteId;
+            ctx.Request.Headers["X-Fcc-Limit-State"] = limitState ?? "ok";
+            ctx.Request.Headers["X-Fcc-Replica"] = state.Replica;
+
+            // 7. Reenvío.
+            await next(ctx);
+        }
+        finally
+        {
+            // 8. Registro, sin frenar la llamada.
+            log.Write(new TrafficEntry(
+                DateTimeOffset.UtcNow, state.Replica, verification.TenantId, verification.TenantMarker,
+                route.RouteId, verification.CredentialId, ctx.Request.Method, ctx.Request.Path,
+                ctx.Response.StatusCode, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                ctx.Request.ContentLength, limitState, traceId, verification.Error));
+        }
+    }
+
+    private static async Task<byte[]?> ReadBodyAsync(HttpContext ctx)
+    {
+        if (ctx.Request.ContentLength > MaxBodyBytes) return null;
+        ctx.Request.EnableBuffering(bufferThreshold: 64 * 1024, bufferLimit: MaxBodyBytes);
+        using var ms = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int n;
+        while ((n = await ctx.Request.Body.ReadAsync(buffer, ctx.RequestAborted)) > 0)
+        {
+            if (ms.Length + n > MaxBodyBytes) return null;
+            ms.Write(buffer, 0, n);
+        }
+        ctx.Request.Body.Position = 0;           // YARP reenvía el mismo cuerpo
+        return ms.ToArray();
+    }
+
+    private static Task RespondAsync(HttpContext ctx, Verification v, string traceId)
+    {
+        ctx.Response.StatusCode = v.StatusCode;
+        return ctx.Response.WriteAsJsonAsync(v.StatusCode == 200
+            ? new { status = "ignored", reason = v.Error, traceId }
+            : (object)new { error = v.Error, traceId });
+    }
+}

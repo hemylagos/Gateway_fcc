@@ -1,0 +1,73 @@
+# Prueba de concepto del gateway FCC: 2 réplicas detrás de un balanceador, PostgreSQL, Redis y un backend de prueba.
+#   Balanceador: http://localhost:8080   Réplica a: http://localhost:8081   Réplica b: http://localhost:8082
+# Los secretos NO están escritos aquí: se leen del archivo .env (ver .env.example y crear-env.ps1).
+name: fcc-gateway-poc
+
+x-gateway: &gateway
+  build: { context: ., args: { PROJECT: Fcc.Gateway } }
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+    echo: { condition: service_started }
+  environment: &gateway-env
+    ConnectionStrings__Edge: Host=postgres;Database=fcc;Username=fcc_gateway_ro;Password=${GATEWAY_DB_PASSWORD:?Falta GATEWAY_DB_PASSWORD en .env}
+    ConnectionStrings__Redis: redis:6379
+    Edge__Replicas: "2"
+    Edge__PollSeconds: "10"          # SPEC: 30 s; más corto para la demo
+    Meta__AppSecret: ${META_APP_SECRET:?Falta META_APP_SECRET en .env}
+    Meta__VerifyToken: ${META_VERIFY_TOKEN:?Falta META_VERIFY_TOKEN en .env}
+    Logging__LogLevel__Default: Information
+    Logging__LogLevel__Microsoft.AspNetCore: Warning
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fcc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      # Solo los usa db/init.sh la primera vez que se crea la base
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD}
+      DEMO_KEY_A: ${DEMO_KEY_A:?Falta DEMO_KEY_A en .env}
+      DEMO_KEY_B: ${DEMO_KEY_B:?Falta DEMO_KEY_B en .env}
+      HOOK_KEY_1: ${HOOK_KEY_1:?Falta HOOK_KEY_1 en .env}
+      HOOK_KEY_2: ${HOOK_KEY_2:?Falta HOOK_KEY_2 en .env}
+      SHOPIFY_SECRET_A: ${SHOPIFY_SECRET_A:?Falta SHOPIFY_SECRET_A en .env}
+      GENERIC_SECRET_B: ${GENERIC_SECRET_B:?Falta GENERIC_SECRET_B en .env}
+    volumes:
+      - ./db/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./db/init.sql:/fcc/init.sql:ro
+    ports: ["55432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d fcc"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports: ["56379:6379"]
+
+  echo:
+    build: { context: ., args: { PROJECT: Fcc.EchoBackend } }
+    environment:
+      Echo__Name: ingest-api-stub
+
+  gateway-a:
+    <<: *gateway
+    environment:
+      <<: *gateway-env
+      Edge__Replica: gateway-a
+    ports: ["8081:8080"]
+
+  gateway-b:
+    <<: *gateway
+    environment:
+      <<: *gateway-env
+      Edge__Replica: gateway-b
+    ports: ["8082:8080"]
+
+  lb:
+    image: nginx:1.27-alpine
+    depends_on: [gateway-a, gateway-b]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    ports: ["8080:8080"]
