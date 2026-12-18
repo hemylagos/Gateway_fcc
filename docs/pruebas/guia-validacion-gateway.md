@@ -50,7 +50,15 @@ Para que las pruebas automáticas funcionen sin cambios, la implementación real
 .\demo.ps1
 ```
 
-**Está bien si termina con:** `Resultado: 48 OK, 0 con falla`.
+**Está bien si termina con:** `Resultado: 49 OK, 0 con falla`.
+
+Las pruebas automáticas del código no necesitan Docker. Desde la carpeta `poc`:
+
+```powershell
+dotnet test Fcc.Gateway.Poc.slnx
+```
+
+**Está bien si termina con:** `Correctas!` y `Con error: 0`.
 
 Si algo falla, la línea `[FALLA]` dice qué criterio no se cumple y qué respondió el gateway. Para revisarlo a mano, usa la sección 3.
 
@@ -142,8 +150,9 @@ Marca cada casilla cuando obtengas el resultado esperado.
 | ✓ | Criterio | Cómo | Resultado esperado |
 |---|---|---|---|
 | ☐ | Cada llamada tiene su traza | `Probar-Api` | El backend recibe `traceparent` y la respuesta trae `X-Correlation-Id` con el mismo id |
-| ☐ | Cada llamada queda registrada | `Ver-Logs` | Líneas `TRAFFIC {...}` con `tenantId`, `routeId`, `status` y `durationMs` |
-| ☐ | RNF-07 Sin secretos en los registros | `Ver-Logs -Lineas 200` | No aparece ninguna llave, firma ni valor del `.env` |
+| ☐ | CA-01 Cada llamada queda registrada | `Ver-Trafico` | Filas en `edge.traffic_log` con `replica`, `route_id`, `tenant_id`, `status_code`, `latency_ms` y el mismo `trace_id` que `X-Correlation-Id` |
+| ☐ | RNF-07 Sin secretos en los registros | `Ver-Logs -Lineas 200` y `Ver-Trafico -Cantidad 200` | No aparece ninguna llave, firma, token ni valor del `.env`; las rutas se guardan sin la parte `?...` |
+| ☐ | Pruebas automáticas (HMAC, JWT, límite sin Redis, Meta y registro) | `dotnet test Fcc.Gateway.Poc.slnx` | `Correctas!` y `Con error: 0` |
 
 ---
 
@@ -153,8 +162,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 
 | Criterio | Por qué no está aquí | Cómo validarlo |
 |---|---|---|
-| CA-05 / CA-06 con **JWT** | La PoC solo implementa API key | Pruebas con JWT válido, vencido, de otro emisor y con `alg=none` |
-| CA-10 Sin SQS | La PoC registra en consola, no en SQS | LocalStack o SQS real, apagándolo durante el tráfico |
+| CA-10 Sin SQS | La PoC registra directo en PostgreSQL (`edge.traffic_log`), no en SQS: decisión temporal | LocalStack o SQS real, apagándolo durante el tráfico |
 | CA-12 Reinicio sin PostgreSQL | Falta decidir: caché en disco o fallar de forma ordenada | Según lo que se decida en la revisión |
 | CA-13 Enmascarado en S3 | La PoC no guarda cuerpos | Revisar el objeto en S3 |
 | CA-14 / CA-15 Carga y caída de réplica en AWS | Una laptop no representa producción | k6 o NBomber en AWS, con percentiles |
@@ -168,7 +176,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 
 El gateway está bien en local si se cumplen las cuatro condiciones:
 
-1. `.\demo.ps1` da **48 OK, 0 con falla**, dos veces seguidas.
+1. `.\demo.ps1` da **49 OK, 0 con falla**, dos veces seguidas, y `dotnet test Fcc.Gateway.Poc.slnx` termina sin errores.
 2. Todas las casillas de la sección 3 están marcadas.
 3. En `Ver-Logs` no hay excepciones (`fail:` o `Exception`) durante las pruebas, salvo las esperadas cuando apagas Redis o PostgreSQL.
 4. Después de apagar y encender cada pieza, `Ver-Estado` vuelve a mostrar la misma `configVersion` en `gateway-a` y en `gateway-b`.
