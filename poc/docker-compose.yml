@@ -11,6 +11,7 @@ x-gateway: &gateway
     echo: { condition: service_started }
   environment: &gateway-env
     ConnectionStrings__Edge: Host=postgres;Database=fcc;Username=fcc_gateway_ro;Password=${GATEWAY_DB_PASSWORD:?Falta GATEWAY_DB_PASSWORD en .env}
+    ConnectionStrings__TrafficLog: Host=postgres;Database=fcc;Username=fcc_gateway_log;Password=${TRAFFIC_DB_PASSWORD:?Falta TRAFFIC_DB_PASSWORD en .env};Maximum Pool Size=2
     ConnectionStrings__Redis: redis:6379
     Edge__Replicas: "2"
     Edge__PollSeconds: "10"          # SPEC: 30 s; más corto para la demo
@@ -23,6 +24,7 @@ x-gateway: &gateway
     Jwt__DevSigningKey: ${JWT_DEV_SIGNING_KEY:-}
     Logging__LogLevel__Default: Information
     Logging__LogLevel__Microsoft.AspNetCore: Warning
+    Logging__LogLevel__Yarp: Warning   # en Information escribe la URL completa, con los tokens que vayan en ella
 
 services:
   postgres:
@@ -32,6 +34,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       # Solo los usa db/init.sh la primera vez que se crea la base
       GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD}
+      TRAFFIC_DB_PASSWORD: ${TRAFFIC_DB_PASSWORD:?Falta TRAFFIC_DB_PASSWORD en .env}
       DEMO_KEY_A: ${DEMO_KEY_A:?Falta DEMO_KEY_A en .env}
       DEMO_KEY_B: ${DEMO_KEY_B:?Falta DEMO_KEY_B en .env}
       HOOK_KEY_1: ${HOOK_KEY_1:?Falta HOOK_KEY_1 en .env}
@@ -41,7 +44,8 @@ services:
     volumes:
       - ./db/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
       - ./db/init.sql:/fcc/init.sql:ro
-    ports: ["127.0.0.1:55432:5432"]   # solo esta máquina
+      - ./db/migraciones/002-traffic-log.sql:/fcc/002-traffic-log.sql:ro
+    ports: ["127.0.0.1:${EDGE_DB_PORT:-55432}:5432"]   # solo esta máquina
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d fcc"]
       interval: 2s

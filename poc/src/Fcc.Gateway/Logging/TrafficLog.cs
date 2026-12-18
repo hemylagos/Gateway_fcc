@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Threading.Channels;
 using Fcc.Gateway.Edge;
 
@@ -38,15 +37,4 @@ public sealed class TrafficLog(EdgeState state)
     }
 
     public ChannelReader<TrafficEntry> Reader => _channel.Reader;
-}
-
-public sealed class TrafficLogWriter(TrafficLog log) : BackgroundService
-{
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await foreach (var entry in log.Reader.ReadAllAsync(stoppingToken))
-            Console.WriteLine("TRAFFIC " + JsonSerializer.Serialize(entry, Json));
-    }
 }

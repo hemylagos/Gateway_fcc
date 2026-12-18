@@ -4,7 +4,7 @@
 # ningún secreto quede escrito en el repositorio.
 set -e
 
-for v in GATEWAY_DB_PASSWORD DEMO_KEY_A DEMO_KEY_B HOOK_KEY_1 HOOK_KEY_2 SHOPIFY_SECRET_A GENERIC_SECRET_B; do
+for v in GATEWAY_DB_PASSWORD TRAFFIC_DB_PASSWORD DEMO_KEY_A DEMO_KEY_B HOOK_KEY_1 HOOK_KEY_2 SHOPIFY_SECRET_A GENERIC_SECRET_B; do
   eval "val=\${$v:-}"
   if [ -z "$val" ]; then
     echo "init.sh: falta la variable $v (revisa el archivo .env)" >&2
@@ -21,3 +21,7 @@ psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POST
   -v shopify_secret_a="$SHOPIFY_SECRET_A" \
   -v generic_secret_b="$GENERIC_SECRET_B" \
   -f /fcc/init.sql
+
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
+  -v traffic_db_password="$TRAFFIC_DB_PASSWORD" \
+  -f /fcc/002-traffic-log.sql

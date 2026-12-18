@@ -1,9 +1,9 @@
-//la solucion agrupa los proyectos en C#
-
-
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Fcc.EchoBackend/Fcc.EchoBackend.csproj" />
     <Project Path="src/Fcc.Gateway/Fcc.Gateway.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Fcc.Gateway.Tests/Fcc.Gateway.Tests.csproj" />
   </Folder>
 </Solution>
