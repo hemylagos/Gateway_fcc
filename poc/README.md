@@ -19,6 +19,8 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-16:** con las correcciones del documento de cambios, JWT y los acuerdos con FCC, la demo tenía 47 verificaciones (**47 de 47 OK, dos corridas seguidas**). Con la segunda revisión (`/Edge/status` con mayúsculas) tiene **48: 48 de 48 OK**. Detalle en [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md).
 
+**Actualización 2026-12-18 (avance 3):** el registro de tráfico se guarda en PostgreSQL (`edge.traffic_log`) y la demo comprueba que cada llamada quede guardada con su `trace_id`: **49 verificaciones**. Además hay pruebas automáticas del código (Meta, HMAC de conexiones, JWT, límite sin Redis y registro), que corren sin Docker con `dotnet test Fcc.Gateway.Poc.slnx`.
+
 | Medición | Valor |
 |---|---|
 | Alta de un cliente nuevo visible en las 2 réplicas, sin reinicio | 744 ms (meta ≤ 5 s) |
@@ -34,7 +36,7 @@ Son mediciones en una sola máquina con Docker Desktop; no reemplazan la prueba 
 
 Requisitos: Docker Desktop corriendo.
 
-**Secretos.** Ningún secreto está escrito en el repositorio. Las claves de PostgreSQL, el app secret y el verify token de Meta, las API keys de prueba y los secretos HMAC se leen de un archivo `.env` que **no se sube a git** (está en `.gitignore`). `.env.example` es la plantilla. La primera vez, genera el tuyo con valores aleatorios:
+**Secretos.** Ningún secreto está escrito en el repositorio. Las claves de PostgreSQL, el app secret y el verify token de Meta, las API keys de prueba y los secretos HMAC se leen de un archivo `.env` que **no se sube a git** (está en `.gitignore`). `.env.example` es la plantilla. La primera vez, genera el tuyo con valores aleatorios (si tu `.env` es anterior al 2026-12-18, agrégale a mano `TRAFFIC_DB_PASSWORD` con un valor aleatorio: sin esa clave `docker compose` no arranca):
 
 ```powershell
 cd poc
@@ -49,6 +51,12 @@ docker compose up -d --build
 .\demo.ps1
 ```
 
+Pruebas automáticas del código (no necesitan Docker; deben terminar con `Con error: 0`):
+
+```powershell
+dotnet test Fcc.Gateway.Poc.slnx
+```
+
 Si cambias el `.env` después de crear la base, recréala: `docker compose down -v; docker compose up -d --build`.
 
 Para probar a mano, una cosa a la vez: `. .\probar.ps1` y luego `Ayuda`.
@@ -59,7 +67,7 @@ Para probar a mano, una cosa a la vez: `. .\probar.ps1` y luego `Ayuda`.
 | Réplica a / b | http://localhost:8081 · http://localhost:8082 |
 | Estado de una réplica (el balanceador responde 404 en `/edge/`) | http://localhost:8081/edge/status |
 | Backend de prueba (echo), directo y sin pasar por el gateway | http://localhost:8090 |
-| PostgreSQL | `localhost:55432` (usuario `postgres`, clave `POSTGRES_PASSWORD` de tu `.env`) |
+| PostgreSQL | `localhost:55432` (usuario `postgres`, clave `POSTGRES_PASSWORD` de tu `.env`). Si ese puerto está ocupado, define `EDGE_DB_PORT` en el `.env` |
 
 Todos los puertos escuchan solo en `127.0.0.1`: no se ven desde otras máquinas. Para que otra persona pruebe, se publica **solo el 8080** con un túnel (ver [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md), parte 2) y se cierra al terminar.
 
@@ -71,7 +79,13 @@ Todos los puertos escuchan solo en `127.0.0.1`: no se ven desde otras máquinas.
 Get-Content db\migraciones\001-cambios-gateway.sql -Raw | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d fcc
 ```
 
-Ver el registro de tráfico:
+**Base creada antes del 2026-12-18.** Crea la tabla `edge.traffic_log` y el rol que escribe en ella (toma la clave `TRAFFIC_DB_PASSWORD` del contenedor, sin escribirla en la consola), o borra la base con `docker compose down -v`:
+
+```powershell
+Get-Content db\migraciones\002-traffic-log.sql -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U postgres -d fcc -v traffic_db_password="$TRAFFIC_DB_PASSWORD"'
+```
+
+Ver el tráfico: cada llamada queda en `edge.traffic_log` (por partición diaria, se guardan 7 días). Con las pruebas manuales cargadas, `Ver-Trafico` muestra las últimas. El registro de la aplicación (errores, avisos) sigue en la consola:
 
 ```powershell
 docker compose logs -f gateway-a gateway-b
@@ -94,9 +108,13 @@ src/Fcc.Gateway/
   RateLimiting/TenantRateLimiter.cs Redis (Lua) con caída a límite local
   Pipeline/EdgeMiddleware.cs        limpieza X-Fcc-* → verificación → tenant → límite → encabezados → reenvío → registro
   Logging/TrafficLog.cs             canal acotado; descarta el registro, nunca la llamada
+  Logging/TrafficLogWriter.cs       guarda el registro en edge.traffic_log por lotes (COPY), sin la parte ?... de la ruta
 src/Fcc.EchoBackend/                hace de ingesta y de API: devuelve lo que recibió
 db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
 db/init.sh                          pasa los secretos del .env a init.sql al crear la base
+db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log)
+db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180)
+tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)
 .env.example / crear-env.ps1        plantilla de secretos y generador del .env local (el .env no se sube)
 env.ps1                             lee el .env para demo.ps1 y probar.ps1
 probar.ps1                          pruebas manuales, una por una
@@ -106,7 +124,7 @@ probar.ps1                          pruebas manuales, una por una
 
 - JWT contra la identidad real de FCC (SPEC-005): la validación ya está (`Jwt__Authority`), pero en local se prueba con una clave HS256 de desarrollo.
 - Inbox durable, idempotencia por `wamid` y debounce (SPEC-009): el backend de prueba solo responde.
-- Registro a SQS + tabla particionada + S3 con enmascarado: aquí se escribe a la consola.
+- Registro a SQS + S3 con enmascarado: aquí se escribe directo a la tabla particionada `edge.traffic_log` (decisión temporal, sin SQS ni cuerpos).
 - OpenTelemetry con exportador y *span link* de la traza externa.
 - Secretos en AWS Secrets Manager: aquí están en `edge.dev_secret`.
 - Caché de configuración en disco para arrancar con PostgreSQL caído (CA-12, pendiente de decisión).

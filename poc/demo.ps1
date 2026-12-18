@@ -183,6 +183,11 @@ $h = Meta-Headers $bt; $h['traceparent'] = "00-$foreignTrace-b7ad6b7169203331-01
 $r = Send-Edge POST "$LB/webhooks/meta" $bt $h
 $corr = $r.Headers.GetValues('X-Correlation-Id') | Select-Object -First 1
 Check 'Un traceparent de afuera no se usa como padre: la traza es propia' ($r.Status -eq 200 -and $corr -and $corr -ne $foreignTrace -and $r.Json.traceparent -notlike "*$foreignTrace*") "correlación: $corr"
+Start-Sleep -Seconds 2   # el registro se guarda por lotes, cada segundo
+$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$filas = docker compose exec -T postgres psql -At -U postgres -d fcc -c "select count(*) from edge.traffic_log where trace_id = '$corr'" 2>$null
+$ErrorActionPreference = $old
+Check 'La llamada quedó en edge.traffic_log con su trace_id' ("$filas".Trim() -eq '1') "filas: $filas"
 
 # ---------------------------------------------------------------------------
 Section 'Webhooks de sistemas de clientes: HMAC y API key (CA-20, CA-21)'

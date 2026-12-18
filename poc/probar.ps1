@@ -342,6 +342,12 @@ function Ver-Logs {
     Invoke-Compose @('logs', '--tail', "$Lineas", $Replica)
 }
 
+function Ver-Trafico {
+    <# Últimas llamadas guardadas en edge.traffic_log. Ejemplo: Ver-Trafico ; Ver-Trafico -Cantidad 50 #>
+    param([ValidateRange(1, 1000)][int]$Cantidad = 20)
+    Invoke-Sql "select ts, replica, route_id, tenant_id, status_code, error_code, latency_ms, trace_id from edge.traffic_log order by ts desc limit $Cantidad"
+}
+
 function Ayuda {
     Write-Host ''
     Write-Host 'Pruebas disponibles (escribe el nombre y pulsa Enter):' -ForegroundColor Cyan
@@ -375,7 +381,8 @@ function Ayuda {
         @('Borrar-Ruta api-v2',                'borra una ruta de prueba'),
         @('Apagar redis',                     'simula caída (también postgres, gateway-a, gateway-b)'),
         @('Encender redis',                    'vuelve a encender la pieza'),
-        @('Ver-Logs',                          'registro del gateway-a (o Ver-Logs gateway-b)')
+        @('Ver-Logs',                          'registro del gateway-a (o Ver-Logs gateway-b)'),
+        @('Ver-Trafico',                       'últimas llamadas guardadas en la base (-Cantidad 50)')
     ) | ForEach-Object { Write-Host ('  {0,-58} {1}' -f $_[0], $_[1]) }
     Write-Host ''
 }
