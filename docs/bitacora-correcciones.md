@@ -2,15 +2,15 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3) y `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`).
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`) y `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`).
 - **Verificación general:** `demo.ps1` pasa **49 de 49** (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). `dotnet test Fcc.Gateway.Poc.slnx`: **31 de 31**.
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3` y el avance 3 en `87e070b`. Las tareas de `CAMBIOS-GATEWAY-4.md`, sin commit al momento de escribir esta bitácora.
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3` y el avance 3 en `87e070b` y el avance 4 en `cc3187e` y `82887a0`. Los ajustes de `CAMBIOS-GATEWAY-5.md`, sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
 | Campo | Significado |
 |---|---|
-| **ID** | `COR-` corrección de la primera revisión · `AJ-` ajuste de la segunda revisión · `AV-` avance 3 · `FCC-` acuerdo con FCC · `EXT-` corrección no pedida · `PRU-` pruebas |
+| **ID** | `COR-` corrección de la primera revisión · `AJ-` ajuste de la segunda revisión · `AV-` avance 3 y 4 · `FCC-` acuerdo con FCC · `EXT-` corrección no pedida · `PRU-` corrección de las pruebas |
 | **Estado** | ✅ Hecho y probado · 🟡 Hecho en parte o sin prueba funcional · ❌ No hecho |
 
 ## Resumen
@@ -40,7 +40,8 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-02 | 2026-12-18 | WebSocket (SignalR) a través del balanceador | ✅ |
 | AV-03 | 2026-12-18 | Comentario `//` que rompía `Fcc.Gateway.Poc.slnx` | ✅ |
 | AV-04 | 2026-12-18 | Registro de tráfico en `edge.traffic_log` | ✅ (decisión temporal) |
-| PRU-02 | 2026-12-18 | Pruebas automáticas del código (`dotnet test`) | ✅ |
+| AV-05 | 2026-12-18 | Pruebas automáticas del código (`dotnet test`) | ✅ |
+| AV-06 | 2026-12-18 | `Ver-Trafico` y verificación del registro en la demo | ✅ |
 
 ---
 
@@ -90,7 +91,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 - **Corrección:** el canal pasa a `BoundedChannelFullMode.Wait`. Ahora `TryWrite` devuelve `false` cuando está lleno y el contador sube. La llamada no espera, porque se usa `TryWrite` y no `WriteAsync`.
 - **Archivos:** `poc/src/Fcc.Gateway/Logging/TrafficLog.cs`.
 - **Verificación:** **sin prueba funcional.** No se puede llenar un canal de 10 000 registros desde afuera de forma confiable.
-- **Verificación posterior:** en el avance 3, la prueba `TrafficLogTests` llena el canal y comprueba que `LogDropped` sube (PRU-02).
+- **Verificación posterior:** en el avance 3, la prueba `TrafficLogTests` llena el canal y comprueba que `LogDropped` sube (AV-05).
 - **Estado:** ✅
 
 ### COR-06 · Traza propia en cada llamada
@@ -223,7 +224,7 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 - **Corrección:** si la validación falla con `SecurityTokenSignatureKeyNotFoundException`, se piden las llaves de nuevo (`RequestRefresh`) y se reintenta una sola vez. Si el servidor de identidad no responde, `503 jwks_unavailable`.
 - **Archivos:** `poc/src/Fcc.Gateway/Security/JwtVerifier.cs`.
 - **Verificación:** compila sin errores ni avisos y la demo sigue en 48 de 48. **No se probó la rotación** porque no hay un servidor de identidad local (el ambiente local usa `JWT_DEV_SIGNING_KEY`). La revisión la probó con uno de prueba: tras el cambio, una llamada 15 s después de la rotación dio 200.
-- **Verificación posterior:** en el avance 3, la prueba `JwtRotationTests` levanta un servidor de identidad de prueba, cambia la llave y comprueba que los tokens nuevos pasan y los de la llave vieja dan 401 (PRU-02).
+- **Verificación posterior:** en el avance 3, la prueba `JwtRotationTests` levanta un servidor de identidad de prueba, cambia la llave y comprueba que los tokens nuevos pasan y los de la llave vieja dan 401 (AV-05).
 - **Recomendación:** que el servidor de identidad publique la llave nueva antes de empezar a firmar con ella.
 - **Estado:** ✅
 
@@ -236,7 +237,7 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 
 ---
 
-## Avance 3 (`CAMBIOS-GATEWAY-3.md` y `CAMBIOS-GATEWAY-4.md`)
+## Avance 3 y 4 (`CAMBIOS-GATEWAY-3.md`, `CAMBIOS-GATEWAY-4.md` y `CAMBIOS-GATEWAY-5.md`)
 
 ### AV-01 · Tokens de la URL en los registros
 - **Problema:** `hub.verify_token` de Meta y `access_token` de SignalR viajan en la consulta (`?...`). nginx y YARP escribían la URL completa en sus registros, con esos valores.
@@ -244,14 +245,16 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - nginx: formato `sin_consulta` con `$uri`, que no incluye la consulta, y `error_log` en `crit`, porque en `error` también escribe la URL completa.
   - YARP: `Logging__LogLevel__Yarp: Warning`, porque en `Information` escribe la URL completa.
   - `edge.traffic_log.path` se guarda sin la consulta.
-- **Archivos:** `poc/nginx.conf`, `poc/docker-compose.yml`.
+- **Archivos:** `poc/nginx.conf`, `poc/docker-compose.yml`, `poc/src/Fcc.Gateway/Logging/TrafficLogWriter.cs`.
+- **Verificación:** la revisión de `CAMBIOS-GATEWAY-5.md` hizo una verificación de Meta y una conexión de SignalR: ni `docker compose logs` ni `edge.traffic_log` mostraron el token. En local, `Probar-Api -Ruta '/v1/pedidos?token=prueba'` queda en `Ver-Trafico` con `path` = `/v1/pedidos` (guía, sección 3 G).
 - **Efecto secundario:** con `crit`, nginx ya no muestra los errores de conexión con las réplicas. Para investigar uno, bajar el nivel un momento.
 - **Estado:** ✅
 
 ### AV-02 · WebSocket a través del balanceador
-- **Problema:** nginx no pasaba los encabezados `Upgrade` y `Connection`, así que SignalR no podía abrir un WebSocket por el 8080.
-- **Corrección:** `map $http_upgrade $connection_upgrade`, `proxy_http_version 1.1` y los dos encabezados.
-- **Archivos:** `poc/nginx.conf`.
+- **Problema:** por el puerto 8080, SignalR respondía 400, porque nginx no pasaba los encabezados `Upgrade` y `Connection`.
+- **Corrección:** `map $http_upgrade $connection_upgrade`, `proxy_http_version 1.1` y los dos encabezados. El cluster `fcc` de `fcc-local.sql` tiene `activity_timeout_ms` de 60 000, para que la conexión no se corte a los 5 s.
+- **Archivos:** `poc/nginx.conf`, `poc/db/locales/fcc-local.sql`.
+- **Verificación:** la revisión de `CAMBIOS-GATEWAY-5.md` comprobó que SignalR responde 101 por el 8080. **No se probó en esta máquina**, porque necesita FCC corriendo (queda para AV-07).
 - **Estado:** ✅
 
 ### AV-03 · Comentario `//` en la solución
@@ -264,15 +267,16 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 - **Problema:** el registro de tráfico solo salía por la consola: no se podía consultar ni guardar.
 - **Corrección:**
   - Tabla `edge.traffic_log`, particionada por día. `edge.traffic_log_mantener` crea las particiones de los próximos días y borra las de más de 7 (`TrafficLog:RetentionDays`).
-  - Rol `fcc_gateway_log`, que solo puede insertar y correr el mantenimiento. Su clave es `TRAFFIC_DB_PASSWORD` del `.env`.
-  - `TrafficLogWriter` guarda por lotes (500 registros o 1 s) con `COPY`. Si falla, reintenta una vez y después descarta y cuenta en `LogDropped`: nunca frena una llamada.
+  - Rol `fcc_gateway_log`: puede insertar, pero no leer. Solo puede borrar a través del mantenimiento, que borra particiones de más días que los que se le indiquen: llamado con 1 día, borraría el historial anterior. Su clave es `TRAFFIC_DB_PASSWORD` del `.env`.
+  - `TrafficLogWriter` guarda por lotes (500 registros o 1 s) con `COPY`. Si falla, reintenta una vez y después descarta y cuenta en `logDropped`: nunca frena una llamada. Al apagarse, guarda lo que tenía pendiente.
   - `Ver-Trafico` en `probar.ps1` muestra las últimas llamadas guardadas.
-- **Decisión temporal:** el registro va directo a PostgreSQL y **no por SQS** como pide la SPEC-008. Cuando haya SQS, el escritor cambia y la tabla se mantiene.
+- **Migración:** `poc/db/migraciones/002-traffic-log.sql`, para bases ya creadas (o borrar la base con `docker compose down -v`).
+- **Decisión temporal:** el registro va directo a PostgreSQL, **sin SQS** como pide la SPEC-008 y sin guardar cuerpos. SQS y S3 con enmascarado siguen pendientes (CA-10 y CA-13). Cuando haya SQS, el escritor cambia y la tabla se mantiene.
 - **Archivos:** `poc/db/migraciones/002-traffic-log.sql` (nueva), `poc/db/init.sh`, `poc/docker-compose.yml`, `poc/.env.example`, `poc/src/Fcc.Gateway/Logging/TrafficLogWriter.cs` (nuevo), `poc/probar.ps1`.
-- **Verificación:** nueva verificación en la demo: la llamada queda en `edge.traffic_log` con el mismo `trace_id` que `X-Correlation-Id` (SPEC-008 CA-01). Demo → **49 de 49**. La revisión contó 708 filas de las dos réplicas y ningún registro perdido.
+- **Verificación:** nueva verificación en la demo: la llamada queda en `edge.traffic_log` con el mismo `trace_id` que `X-Correlation-Id` (SPEC-008 CA-01). Demo → **49 de 49**. La revisión contó 708 filas de las dos réplicas, ninguna perdida, y comprobó que el rol no puede leer y que la retención borra las particiones viejas.
 - **Estado:** ✅ (decisión temporal)
 
-### PRU-02 · Pruebas automáticas del código
+### AV-05 · Pruebas automáticas del código
 - **Problema:** las verificaciones solo existían en `demo.ps1`, que necesita Docker y tarda unos 2 minutos.
 - **Corrección:** proyecto `poc/tests/Fcc.Gateway.Tests` (xUnit), dentro de la solución. Corre con `dotnet test Fcc.Gateway.Poc.slnx`, sin Docker.
 
@@ -286,26 +290,38 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   | `RateLimiterTests.cs` | Sin Redis: la mitad del plan por réplica, `RateLimitDegraded` y sin esperar a Redis (CA-09) |
 
 - **Verificación:** 31 de 31. Además, en una copia se quitó a propósito cada arreglo (tolerancia de la marca de tiempo, conexión inactiva, `token_expired`, `missing_tenant`, división del plan por réplicas, camino rápido sin Redis) y la prueba que lo cubre falló.
+- **Archivos:** `poc/tests/Fcc.Gateway.Tests/` (proyecto y 6 archivos de pruebas), `poc/Fcc.Gateway.Poc.slnx`.
+- **Verificación:** la revisión de `CAMBIOS-GATEWAY-5.md` introdujo otros 4 errores a propósito (ventana de tiempo, emisor del JWT, límite sin dividir y firma HMAC) y las pruebas detectaron cada uno.
 - **Nota:** el camino rápido sin Redis tiene dos protecciones ("Redis no conectado" y "pausa de 5 s tras un fallo"). Quitando una sola, la otra lo sigue cubriendo y la prueba pasa; quitando las dos, falla.
+- **Estado:** ✅
+
+### AV-06 · `Ver-Trafico` y verificación en la demo
+- **Cambio:**
+  - `Ver-Trafico` en `probar.ps1` muestra las últimas llamadas guardadas, con `method` y `path` para ver qué se llamó.
+  - La demo comprueba que una llamada quedó en `edge.traffic_log` con su `trace_id` (SPEC-008 CA-01).
+  - La guía tiene la sección 2b (`dotnet test`) y, en la sección 3 G, filas para el registro, la ruta sin `?...` y `logDropped`.
+- **Archivos:** `poc/probar.ps1`, `poc/demo.ps1`, `docs/pruebas/guia-validacion-gateway.md`, `poc/README.md`.
+- **Ajuste a lo pedido:** la revisión proponía comprobar la ruta sin `?...` con `Probar-VerificacionMeta`. Esa llamada la responde el gateway directamente (`Program.cs`, `MapGet("/webhooks/meta")`), no pasa por el registro y nunca aparece en `Ver-Trafico`: la prueba habría pasado sin comprobar nada. Se usa `Probar-Api -Ruta '/v1/pedidos?token=prueba'`.
+- **Verificación:** demo **49 de 49**. Si falla solo esta verificación, la base es anterior al 2026-12-18 y no tiene la tabla (pasó en una máquina del equipo; se arregla con `docker compose down -v`).
 - **Estado:** ✅
 
 ---
 
 ## Pendientes que deja esta bitácora
-1. Mensaje de punta a punta con FCC: del simulador de WhatsApp a la consola de FCC y de vuelta (`CAMBIOS-GATEWAY-4.md`, tarea 5). **No abrir el túnel con las rutas de `fcc-local.sql` cargadas.**
+1. Mensaje de punta a punta con FCC: del simulador de WhatsApp a la consola de FCC y de vuelta, con SignalR conectado 5 minutos (`CAMBIOS-GATEWAY-5.md`, tarea 3). Anotar el resultado como **AV-07**, aunque falle. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas.**
 2. Estado de la última recarga en `/edge/status` (CA-18), caché de configuración en disco (CA-12) y enmascarado de cuerpos (CA-13).
 3. *Span link* y exportación a OpenTelemetry (COR-06).
 4. FCC: leer `X-Fcc-Tenant-Status` en la ingesta y cambiar su ruta a `/webhooks/meta`.
    Acordar también el formato del token: `tenant_id` o `empresa_id`, emisor y audiencia, y algoritmo de firma (HS256 o RS256/ES256).
 5. Decidir con FCC los temas FCC-04, FCC-05 y FCC-06.
 6. JWT contra la identidad real y `/readyz` revisando el JWKS (FCC-07).
-7. Registro de tráfico por SQS y S3. Hoy va directo a `edge.traffic_log` (AV-04, decisión temporal).
+7. Registro de tráfico a SQS y S3 con enmascarado. Hoy va directo a `edge.traffic_log` (AV-04).
 
 ## Cómo agregar una entrada nueva
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-05 · Título corto
+### AV-08 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

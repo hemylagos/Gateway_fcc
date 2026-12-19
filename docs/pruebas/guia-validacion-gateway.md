@@ -52,17 +52,22 @@ Para que las pruebas automáticas funcionen sin cambios, la implementación real
 
 **Está bien si termina con:** `Resultado: 49 OK, 0 con falla`.
 
-Las pruebas automáticas del código no necesitan Docker. Desde la carpeta `poc`:
-
-```powershell
-dotnet test Fcc.Gateway.Poc.slnx
-```
-
-**Está bien si termina con:** `Correctas!` y `Con error: 0`.
-
 Si algo falla, la línea `[FALLA]` dice qué criterio no se cumple y qué respondió el gateway. Para revisarlo a mano, usa la sección 3.
 
 > Si falla solo el límite (`200,200,200,200,429...`), puede ser que la prueba haya caído justo en el cambio de minuto. Vuelve a correrla.
+
+> Si falla solo "La llamada quedó en edge.traffic_log", tu base es anterior al 2026-12-18 y no tiene la tabla del registro. Bórrala y vuelve a crearla con `docker compose down -v` y `docker compose up -d --build`, o aplica la migración `002` como dice el README.
+
+---
+
+## 2b. Pruebas automáticas del código (menos de un minuto, sin Docker)
+
+```powershell
+cd poc
+dotnet test Fcc.Gateway.Poc.slnx
+```
+
+**Está bien si termina con:** `Con error: 0`. Hoy son 31 pruebas: Meta, HMAC y API key de conexiones, JWT, rotación de llaves JWT, límite sin Redis y registro de tráfico.
 
 ---
 
@@ -150,9 +155,10 @@ Marca cada casilla cuando obtengas el resultado esperado.
 | ✓ | Criterio | Cómo | Resultado esperado |
 |---|---|---|---|
 | ☐ | Cada llamada tiene su traza | `Probar-Api` | El backend recibe `traceparent` y la respuesta trae `X-Correlation-Id` con el mismo id |
-| ☐ | CA-01 Cada llamada queda registrada | `Ver-Trafico` | Filas en `edge.traffic_log` con `replica`, `route_id`, `tenant_id`, `status_code`, `latency_ms` y el mismo `trace_id` que `X-Correlation-Id` |
-| ☐ | RNF-07 Sin secretos en los registros | `Ver-Logs -Lineas 200` y `Ver-Trafico -Cantidad 200` | No aparece ninguna llave, firma, token ni valor del `.env`; las rutas se guardan sin la parte `?...` |
-| ☐ | Pruebas automáticas (HMAC, JWT, límite sin Redis, Meta y registro) | `dotnet test Fcc.Gateway.Poc.slnx` | `Correctas!` y `Con error: 0` |
+| ☐ | CA-01 Cada llamada queda registrada | `Ver-Trafico` | Filas con `replica`, `method`, `path`, `route_id`, `tenant_id`, `status_code`, `latency_ms` y `trace_id`, de `gateway-a` y de `gateway-b`. El `trace_id` es el mismo que `X-Correlation-Id` |
+| ☐ | La ruta guardada no lleva la parte `?...` | `Probar-Api -Ruta '/v1/pedidos?token=prueba'` y luego `Ver-Trafico -Cantidad 5` | La fila de esa llamada tiene `path` = `/v1/pedidos`, sin `?token=prueba`. (La verificación de Meta, `Probar-VerificacionMeta`, no sirve para esta prueba: la responde el gateway directamente y no queda en el registro) |
+| ☐ | Registro sin pérdidas | `Ver-Estado` y `Ver-Estado 8082` | `logDropped: 0` en las dos réplicas |
+| ☐ | RNF-07 Sin secretos en los registros | `Ver-Logs -Lineas 200` y `Ver-Trafico -Cantidad 200` | No aparece ninguna llave, firma, token ni valor del `.env` |
 
 ---
 
@@ -174,11 +180,12 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 
 ## 5. Cómo saber si "está bien"
 
-El gateway está bien en local si se cumplen las cuatro condiciones:
+El gateway está bien en local si se cumplen las cinco condiciones:
 
-1. `.\demo.ps1` da **49 OK, 0 con falla**, dos veces seguidas, y `dotnet test Fcc.Gateway.Poc.slnx` termina sin errores.
+1. `.\demo.ps1` da **49 OK, 0 con falla**, dos veces seguidas.
 2. Todas las casillas de la sección 3 están marcadas.
 3. En `Ver-Logs` no hay excepciones (`fail:` o `Exception`) durante las pruebas, salvo las esperadas cuando apagas Redis o PostgreSQL.
 4. Después de apagar y encender cada pieza, `Ver-Estado` vuelve a mostrar la misma `configVersion` en `gateway-a` y en `gateway-b`.
+5. `dotnet test Fcc.Gateway.Poc.slnx` termina con `Con error: 0`.
 
 Y está listo para producción cuando, además, se cubre la sección 4.

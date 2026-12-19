@@ -345,7 +345,7 @@ function Ver-Logs {
 function Ver-Trafico {
     <# Últimas llamadas guardadas en edge.traffic_log. Ejemplo: Ver-Trafico ; Ver-Trafico -Cantidad 50 #>
     param([ValidateRange(1, 1000)][int]$Cantidad = 20)
-    Invoke-Sql "select ts, replica, route_id, tenant_id, status_code, error_code, latency_ms, trace_id from edge.traffic_log order by ts desc limit $Cantidad"
+    Invoke-Sql "select ts, replica, method, path, route_id, tenant_id, status_code, error_code, latency_ms, trace_id from edge.traffic_log order by ts desc limit $Cantidad"
 }
 
 function Ayuda {
