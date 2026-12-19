@@ -165,10 +165,11 @@ public sealed class SalidaHandler(
         }
         finally
         {
-            // 11. Registro: la ruta sin la parte ?..., porque ahí puede viajar el documento de una persona.
+            // 11. Registro: solo /salida/{conexion}, sin la ruta ni la parte ?...: el mapa del negocio puede poner
+            //     el documento de una persona en cualquiera de las dos. El contrato dice qué se pidió.
             log.Write(new TrafficEntry(
                 DateTimeOffset.UtcNow, state.Replica, tenantId, null, conexion.Length > 0 ? conexion : null, credentialId,
-                ctx.Request.Method, ctx.Request.Path, ctx.Response.StatusCode,
+                ctx.Request.Method, conexion.Length > 0 ? "/salida/" + conexion : "/salida", ctx.Response.StatusCode,
                 Stopwatch.GetElapsedTime(started).TotalMilliseconds, ctx.Request.ContentLength, null, traceId, error,
                 Direction: "out", Contrato: contrato));
         }
@@ -250,8 +251,8 @@ public sealed class SalidaHandler(
     public static Uri? BuildTarget(OutboundConnection c, HttpRequest request)
     {
         var basePath = c.BaseUrl.AbsolutePath.TrimEnd('/');
-        var ruta = request.RouteValues["ruta"]?.ToString() ?? "";
-        var path = new PathString("/" + ruta).ToUriComponent();
+        var path = RutaSegura(request);
+        if (path is null) return null;
         if (!Uri.TryCreate(c.BaseUrl.GetLeftPart(UriPartial.Authority) + basePath + path + request.QueryString.Value,
                 UriKind.Absolute, out var target))
             return null;
@@ -274,6 +275,55 @@ public sealed class SalidaHandler(
             return null;
 
         return target;
+    }
+
+    /// <summary>
+    /// La ruta tal como la mandó FCC: se toma de RawTarget (sin decodificar), se decodifica UNA vez por segmento
+    /// y se vuelve a codificar. Así %252e llega al ERP como %252e y no como %2e.
+    /// /salida/{conexion} sin ruta llama a la raíz de base_url, como antes.
+    /// null si algún segmento, partido por / o \ ya decodificado, es "." o "..", o trae un carácter de control:
+    /// ..%2F, ..%5C y ..\ no pasan aunque el ERP decodifique las barras.
+    /// </summary>
+    public static string? RutaSegura(HttpRequest request)
+    {
+        var raw = request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()?.RawTarget;
+        if (string.IsNullOrEmpty(raw) || raw[0] != '/') return null;
+        var q = raw.IndexOf('?');
+        if (q >= 0) raw = raw[..q];
+
+        var conexion = request.RouteValues["conexion"]?.ToString();
+        if (string.IsNullOrEmpty(conexion)) return null;
+        var prefijo = "/salida/" + conexion + "/";
+        if (string.Equals(raw, prefijo[..^1], StringComparison.OrdinalIgnoreCase)) return "/";
+        if (!raw.StartsWith(prefijo, StringComparison.OrdinalIgnoreCase)) return null;
+
+        var segmentos = raw[prefijo.Length..].Split('/');
+        for (var i = 0; i < segmentos.Length; i++)
+        {
+            var valor = Uri.UnescapeDataString(segmentos[i]);
+            if (valor.Any(char.IsControl)) return null;
+            if (valor.Split('/', '\\').Any(p => p is "." or "..")) return null;
+            segmentos[i] = EscaparSegmento(valor);
+        }
+        return "/" + string.Join('/', segmentos);
+    }
+
+    /// <summary>
+    /// Codifica un segmento de ruta según RFC 3986 (pchar): letras, números, - . _ ~ y ! $ &amp; ' ( ) * + , ; = : @
+    /// quedan como están; lo demás, incluidos / \ % ? # y los espacios, va como %XX en UTF-8.
+    /// Uri.EscapeDataString codificaría también ( ) ' : @ + , ; = y cambiaría rutas válidas,
+    /// como las de OData: Clientes('0801').
+    /// </summary>
+    public static string EscaparSegmento(string valor)
+    {
+        var sb = new StringBuilder(valor.Length);
+        foreach (var b in Encoding.UTF8.GetBytes(valor))
+        {
+            var c = (char)b;
+            if (b < 0x80 && (char.IsAsciiLetterOrDigit(c) || "-._~!$&'()*+,;=:@".Contains(c))) sb.Append(c);
+            else sb.Append('%').Append(b.ToString("X2"));
+        }
+        return sb.ToString();
     }
 
     private static HttpRequestMessage BuildRequest(HttpContext ctx, OutboundConnection c, Uri target, byte[] body, string traceparent)

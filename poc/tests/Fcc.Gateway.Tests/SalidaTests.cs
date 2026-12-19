@@ -136,6 +136,54 @@ public class SalidaTests
         Assert.Equal("/api/a%2Fb/con%20espacio?q=a%26b", erp.RawTarget);
     }
 
+    // ---------------------------------------------------------------- ruta
+
+    private static HttpRequest Pedido(string rawTarget)
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Features.Get<IHttpRequestFeature>()!.RawTarget = rawTarget;
+        ctx.Request.RouteValues["conexion"] = "erp";
+        return ctx.Request;
+    }
+
+    [Theory]
+    [InlineData("/salida/erp/api/clientes?documento=1", "/api/clientes")]
+    [InlineData("/salida/erp/api/a%2Fb/con%20espacio", "/api/a%2Fb/con%20espacio")]   // un / dentro de un valor sigue codificado
+    [InlineData("/salida/erp/api/%252e%252e%252fadmin", "/api/%252e%252e%252fadmin")]   // se decodifica una sola vez
+    [InlineData("/salida/erp/api/50%25", "/api/50%25")]
+    [InlineData("/SALIDA/erp/api/x", "/api/x")]                                        // el ruteo no distingue mayúsculas
+    [InlineData("/salida/erp", "/")]                                                    // sin ruta: la raíz de base_url
+    [InlineData("/salida/erp/", "/")]
+    [InlineData("/salida/erp/odata/Clientes('0801')", "/odata/Clientes('0801')")]      // ( ) ' no se codifican
+    [InlineData("/salida/erp/api/v1;x=1/a:b@c+d,e", "/api/v1;x=1/a:b@c+d,e")]          // ; = : @ + , tampoco
+    [InlineData("/salida/erp/api/%C3%B1and%C3%BA", "/api/%C3%B1and%C3%BA")]            // UTF-8 sigue codificado
+    [InlineData("/salida/erp/api/a?b", "/api/a")]
+    public void La_ruta_se_decodifica_una_sola_vez(string raw, string esperado) =>
+        Assert.Equal(esperado, SalidaHandler.RutaSegura(Pedido(raw)));
+
+    [Theory]
+    [InlineData("/salida/erp/api/..%2Fadmin")]
+    [InlineData("/salida/erp/api/%2E%2E%2Fadmin")]
+    [InlineData("/salida/erp/api/x/..%2F..%2Fadmin")]
+    [InlineData("/salida/erp/api/..%5Cadmin")]       // en IIS, \ es /
+    [InlineData("/salida/erp/api/..%5cadmin")]
+    [InlineData("/salida/erp/api/..\\admin")]
+    [InlineData("/salida/erp/api/%2e/admin")]
+    [InlineData("/salida/erp/api/a%00b")]
+    [InlineData("/salida/otra/api/x")]               // RawTarget no coincide con la conexión ruteada
+    [InlineData("http://erp/salida/erp/api/x")]      // forma absoluta
+    public void Una_ruta_que_sube_de_carpeta_se_rechaza(string raw) =>
+        Assert.Null(SalidaHandler.RutaSegura(Pedido(raw)));
+
+    [Fact]
+    public void La_ruta_no_puede_salirse_de_la_ruta_base()
+    {
+        var c = new OutboundConnection(A, "erp", new Uri("http://erp/api/farmacia"), "none", "X-Api-Key", null,
+            ["erp"], 5000, new Dictionary<string, int>(), true);
+        Assert.Equal("http://erp/api/farmacia/clientes", SalidaHandler.BuildTarget(c, Pedido("/salida/erp/clientes"))?.AbsoluteUri);
+        Assert.Null(SalidaHandler.BuildTarget(c, Pedido("/salida/erp/..%2Fadmin")));
+    }
+
     // ---------------------------------------------------------------- SSRF
 
     [Theory]
@@ -419,7 +467,7 @@ public class SalidaTests
         while (!e.Log.Reader.TryRead(out entry) && DateTime.UtcNow < hasta) await Task.Delay(20);
         Assert.NotNull(entry);
         Assert.Equal("out", entry.Direction);
-        Assert.Equal("/salida/erp/api/farmacia/clientes", entry.Path);
+        Assert.Equal("/salida/erp", entry.Path);   // ni la ruta ni la consulta: ahí puede ir el documento
         Assert.Equal("clientes", entry.Contrato);
         Assert.Equal(A, entry.TenantId);
         Assert.Equal("fcc-prueba", entry.CredentialId);

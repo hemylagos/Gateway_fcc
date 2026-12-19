@@ -29,7 +29,7 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 | Ruta nueva activa en las 2 réplicas, con una ruta inválida en el mismo cambio | 714 ms; la inválida excluida y reportada |
 | Webhooks con una réplica apagada | 20 de 20 entregados |
 
-**Actualización 2026-12-19 (salida hacia el ERP):** el mismo binario corre con `Edge__Role=egress` como `gateway-out`, en `127.0.0.1:8083`. FCC llama a `/salida/{conexion}{ruta}` con su clave de servicio, y el gateway pone el destino y la credencial del ERP de ese negocio. La demo agrega una sección con el backend echo como ERP, y las pruebas automáticas cubren el contrato completo (`SalidaTests.cs`). Detalle en la entrada AV-08 de la [bitácora](../docs/bitacora-correcciones.md).
+**Actualización 2026-12-19 (salida hacia el ERP):** el mismo binario corre con `Edge__Role=egress` como `gateway-out`, en `127.0.0.1:8083`. FCC llama a `/salida/{conexion}{ruta}` con su clave de servicio, y el gateway pone el destino y la credencial del ERP de ese negocio. La demo agrega una sección con el backend echo como ERP, y las pruebas automáticas cubren el contrato completo (`SalidaTests.cs`). Detalle en la entrada AV-08 de la [bitácora](../docs/bitacora-correcciones.md). Con la revisión `CAMBIOS-GATEWAY-7.md` (AV-09), la ruta hacia el ERP se decodifica una sola vez y rechaza `..` escondido (`..%2F`, `..%5C`), y el registro guarda solo `/salida/{conexion}`. La demo tiene **60 verificaciones** y `dotnet test`, **108 pruebas**.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -132,7 +132,7 @@ src/Fcc.Gateway/
   Salida/SsrfGuard.cs               direcciones bloqueadas, DNS revisado al conectar, HttpClient sin redirecciones ni proxy
   Salida/Resiliencia.cs             circuit breaker por (negocio, host) y límite de llamadas a la vez por negocio
   Logging/TrafficLog.cs             canal acotado; descarta el registro, nunca la llamada
-  Logging/TrafficLogWriter.cs       guarda el registro en edge.traffic_log por lotes (COPY), sin la parte ?... de la ruta
+  Logging/TrafficLogWriter.cs       guarda el registro en edge.traffic_log por lotes (COPY), sin la parte ?... de la ruta (en la salida, solo /salida/{conexion})
 src/Fcc.EchoBackend/                hace de ingesta, de API y de ERP en la demo: devuelve lo que recibió (de la credencial, solo su hash)
 db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
 db/init.sh                          pasa los secretos del .env a init.sql al crear la base

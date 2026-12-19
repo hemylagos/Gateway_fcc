@@ -2,9 +2,9 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) y `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tiene 59 y pasó **59 de 59**. `dotnet test Fcc.Gateway.Poc.slnx`: **86 de 86** (31 hasta el avance 4).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, y los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee`. La salida hacia el ERP (AV-08), sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) y `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**. `dotnet test Fcc.Gateway.Poc.slnx`: **108 de 108** (31 hasta el avance 4, 86 con AV-08).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` y la salida hacia el ERP (AV-08) en `33a0c0b`. Los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09), sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -43,7 +43,8 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-05 | 2026-12-18 | Pruebas automáticas del código (`dotnet test`) | ✅ |
 | AV-06 | 2026-12-18 | `Ver-Trafico` y verificación del registro en la demo | ✅ |
 | AV-07 | — | Mensaje de punta a punta con FCC | ❌ (pendiente, necesita FCC) |
-| AV-08 | 2026-12-19 | Salida hacia el ERP (rol `egress`, `gateway-out`) | 🟡 (falta la segunda corrida de la demo) |
+| AV-08 | 2026-12-19 | Salida hacia el ERP (rol `egress`, `gateway-out`) | 🟡 (falta la demo dos veces seguidas en 60 de 60) |
+| AV-09 | 2026-12-19 | Ruta de la salida decodificada una sola vez y registro sin la ruta | 🟡 (falta la demo) |
 
 ---
 
@@ -340,9 +341,29 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - `SalidaTests.cs`: 55 casos con un ERP falso en memoria, que cuenta también las conexiones TCP. Cubren todo el cuadro 2.1 del documento, más redirecciones, encabezados `X-Fcc-*` del ERP, codificación de la ruta, `bearer` y `basic`, tiempo por contrato, circuito medio abierto, 4xx que no abren el circuito, reglas de direcciones IPv4 e IPv6 y conexiones mal configuradas. `dotnet test`: **86 de 86**.
   - **Pruebas que fallan si se quita lo que comprueban:** en una copia se quitó cada protección y falló al menos una prueba: DNS revisado al conectar, 169.254 siempre bloqueada, solo HTTPS, `allowed_hosts`, redirecciones, regla de reintentos, máximo de reintentos, `X-Fcc-Upstream-Status`, `X-Fcc-Error`, `X-Fcc-*` en la ida y en la vuelta, 4xx fuera del circuito, circuito abierto, negocio suspendido, límite por negocio, límite de 1 MB y tiempo por contrato.
   - **Nota:** la IP escrita en la URL se revisa dos veces, al armar el destino y al conectar. Quitando solo la primera, la segunda la cubre y la prueba pasa; quitando las dos, falla.
-  - **Docker, aparte del stack de la demo:** con PostgreSQL, `echo` y la imagen nueva en contenedores temporales y claves falsas: `init.sh` crea la base con la migración 003 y los datos de la demo; 003 y `salida-demo.sql` se pueden correr dos veces; `fcc-local.sql` carga la conexión `erp`. `gateway-out` respondió 200 con la credencial correcta y sin `X-Fcc-*`, 404 `unknown_connection`, 401, 502 hacia el simulador apagado, y 403 hacia `169.254.169.254` y hacia la IP privada de `echo` en una conexión normal. Además, continuó la traza de FCC y guardó cada llamada con `direction = out` y sin `?...`. Con el rol de entrada, `/salida` dio 404, `/v1` siguió igual y el registro siguió guardando aun sin la columna `contrato` (base anterior), con `logDropped: 0`.
-  - **Demo:** sección "Salida hacia el ERP", con 10 verificaciones nuevas. Con la base recreada (`.\crear-env.ps1`, luego `docker compose down -v; docker compose up -d --build`), la demo dio **59 de 59** el 2026-12-19. La primera vez se cortó porque el `.env` no tenía `FCC_SERVICE_KEY` ni `ERP_SIM_KEY`; ahora `demo.ps1` lo avisa al inicio. Falta una segunda corrida seguida.
-- **Estado:** 🟡 hasta que la demo pase una segunda vez seguida.
+  - **Docker, aparte del stack de la demo:** con PostgreSQL, `echo` y la imagen nueva en contenedores temporales y claves falsas: `init.sh` crea la base con la migración 003 y los datos de la demo; 003 y `salida-demo.sql` se pueden correr dos veces; `fcc-local.sql` carga la conexión `erp`. `gateway-out` respondió 200 con la credencial correcta y sin `X-Fcc-*`, 404 `unknown_connection`, 401, 502 hacia el simulador apagado, y 403 hacia `169.254.169.254` y hacia la IP privada de `echo` en una conexión normal. Además, continuó la traza de FCC y guardó cada llamada con `direction = out` y sin `?...` (desde AV-09 se guarda solo `/salida/{conexion}`). Con el rol de entrada, `/salida` dio 404, `/v1` siguió igual y el registro siguió guardando aun sin la columna `contrato` (base anterior), con `logDropped: 0`.
+  - **Demo:** sección "Salida hacia el ERP", con 10 verificaciones nuevas. Con la base recreada (`.\crear-env.ps1`, luego `docker compose down -v; docker compose up -d --build`), la demo dio **59 de 59** el 2026-12-19. La primera vez se cortó porque el `.env` no tenía `FCC_SERVICE_KEY` ni `ERP_SIM_KEY`; ahora `demo.ps1` lo avisa al inicio. La segunda corrida habría fallado (ver AV-09, punto 3).
+- **Verificación posterior (`CAMBIOS-GATEWAY-7.md`):** la revisión encontró tres problemas, arreglados en AV-09: la ruta se decodificaba dos veces y dejaba pasar `..` escondido; el registro guardaba la ruta, donde el mapa del negocio puede poner el documento; y la demo fallaba en la segunda corrida por una traza fija.
+- **Estado:** 🟡 hasta que la demo pase dos veces seguidas con 60 de 60.
+
+### AV-09 · Ruta de la salida decodificada una sola vez y registro sin la ruta
+- **Problema:**
+  1. **Ruta decodificada dos veces.** La ruta salía de `RouteValues["ruta"]`, que ASP.NET Core ya decodificó, y `PathString.ToUriComponent()` dejaba las secuencias `%XX` que quedaban. Lo que FCC mandó codificado dos veces llegaba al ERP codificado una sola vez (`%252e%252e%252fadmin` llegaba como `..%2fadmin`), y `..%2F` y `..%5C` pasaban sin revisión. Un ERP que decodifique `%2F`, o IIS, que trata `\` como `/`, se podía salir de la ruta base. Reproducido en una copia: las tres respondían 200.
+  2. **El registro guardaba la ruta.** Ya no guardaba la parte `?...`, pero el mapa del negocio puede poner el documento en la ruta (`/clientes/{documento}`).
+  3. **La demo fallaba en la segunda corrida.** Usaba una traza fija (`'f' * 32`), y la consulta encontraba también la fila de la corrida anterior: `filas: 2`.
+- **Corrección:** `gateway-avance-7.patch`, de la revisión, con dos ajustes.
+  - `SalidaHandler.RutaSegura` toma la ruta de `RawTarget`, sin decodificar, y decodifica una vez cada segmento. Rechaza con `403 destination_blocked` un segmento que, partido por `/` o `\`, tenga `.` o `..`, o que traiga un carácter de control. Después lo vuelve a codificar. La revisión de la ruta base queda como segunda defensa.
+  - El registro guarda solo `/salida/{conexion}`. El contrato y el `trace_id` dicen qué se pidió.
+  - La demo usa una traza al azar en cada corrida y comprueba que `..%5C` dé 403: **60 verificaciones**.
+  - **Ajuste 1, ruta vacía:** con el parche, `/salida/erp` sin nada después daba 403, y antes daba 200. Ahora llama a la raíz de `base_url`, como antes.
+  - **Ajuste 2, codificación:** el parche usaba `Uri.EscapeDataString`, que también codifica `( ) ' : @ + , ; =`. Así, `/odata/Clientes('0801')` llegaba al ERP como `/odata/Clientes%28%270801%27%29`. Ahora se codifica según RFC 3986: esos caracteres llegan como están, y `/`, `\`, `%`, los espacios y lo que no es ASCII van como `%XX`.
+- **Archivos:** `poc/src/Fcc.Gateway/Salida/SalidaHandler.cs`, `poc/tests/Fcc.Gateway.Tests/SalidaTests.cs`, `poc/demo.ps1`, `docs/pruebas/guia-validacion-gateway.md`, `poc/README.md`.
+- **Verificación:**
+  - `dotnet test`: **108 de 108**: las 102 del parche y 6 casos más (ruta vacía con y sin `/`, OData, `; = : @ + ,`, UTF-8, `?` en la ruta).
+  - **Pruebas que fallan si se quita lo que comprueban:** sin la revisión de `.` y `..` fallan 8; sin la decodificación por segmento, 13; con `Uri.EscapeDataString`, 2; sin aceptar la ruta vacía, 1.
+  - Antes de aplicarlo: el parche aplicaba limpio sobre `33a0c0b` y daba 102 de 102 en una copia.
+  - **Demo:** falta correrla dos veces seguidas en esta máquina. No hace falta recrear la base, porque no cambió el esquema, pero sí reconstruir las imágenes: `docker compose up -d --build`.
+- **Estado:** 🟡 hasta que la demo pase dos veces seguidas con 60 de 60.
 
 ---
 
@@ -361,7 +382,7 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-09 · Título corto
+### AV-10 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

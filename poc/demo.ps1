@@ -338,7 +338,7 @@ if (-not $ServiceKey -or -not $Secrets.ERP_SIM_KEY) {
     Check 'gateway-out (rol egress) está listo en 127.0.0.1:8083' ($ro.Status -eq 200) "$($ro.Status) $($ro.Text)"
 
     $erpHash = Hex ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($Secrets.ERP_SIM_KEY)))
-    $fccTrace = 'f' * 32
+    $fccTrace = [guid]::NewGuid().ToString('N')   # al azar: con una fija, la segunda corrida encuentra 2 filas
     $h = Salida-Headers; $h['traceparent'] = "00-$fccTrace-00f067aa0ba902b7-01"
     $r = Send-Edge GET "$OUT/salida/erp-echo/api/farmacia/clientes?documento=0801199012345" $null $h
     $sinFcc = @($r.Json.headers | Where-Object { $_ -like 'X-Fcc-*' }).Count -eq 0
@@ -364,12 +364,14 @@ insert into edge.outbound_connection (tenant_id, conexion, base_url, auth_strate
     $deadline = (Get-Date).AddSeconds(10)
     do { $r = Send-Edge GET "$OUT/salida/metadatos/latest/meta-data" $null (Salida-Headers); if ($r.Json.error -ne 'unknown_connection') { break }; Start-Sleep -Milliseconds 100 } while ((Get-Date) -lt $deadline)
     Check 'Destino 169.254.169.254 -> 403 destination_blocked' ($r.Status -eq 403 -and $r.Json.error -eq 'destination_blocked') $r.Text
+    $r = Send-Edge GET "$OUT/salida/erp-echo/api/..%5Cadmin" $null (Salida-Headers)
+    Check 'Ruta que sube de carpeta (..%5C) -> 403 destination_blocked' ($r.Status -eq 403 -and $r.Json.error -eq 'destination_blocked') $r.Text
 
     Start-Sleep -Seconds 2   # el registro se guarda por lotes, cada segundo
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $filas = docker compose exec -T postgres psql -At -U postgres -d fcc -c "select count(*) from edge.traffic_log where trace_id = '$corrOut' and direction = 'out' and contrato = 'clientes' and path = '/salida/erp-echo/api/farmacia/clientes'" 2>$null
+    $filas = docker compose exec -T postgres psql -At -U postgres -d fcc -c "select count(*) from edge.traffic_log where trace_id = '$corrOut' and direction = 'out' and contrato = 'clientes' and path = '/salida/erp-echo'" 2>$null
     $ErrorActionPreference = $old
-    Check "La llamada quedó en edge.traffic_log con direction = 'out' y sin la parte ?..." ("$filas".Trim() -eq '1') "filas: $filas"
+    Check "La llamada quedó en edge.traffic_log con direction = 'out', solo /salida/{conexion}" ("$filas".Trim() -eq '1') "filas: $filas"
 
     # Conexión nueva sin reinicio.
     $t0 = Get-Date

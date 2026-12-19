@@ -50,7 +50,7 @@ Para que las pruebas automáticas funcionen sin cambios, la implementación real
 .\demo.ps1
 ```
 
-**Está bien si termina con:** `Resultado: 59 OK, 0 con falla`.
+**Está bien si termina con:** `Resultado: 60 OK, 0 con falla`.
 
 Si algo falla, la línea `[FALLA]` dice qué criterio no se cumple y qué respondió el gateway. Para revisarlo a mano, usa la sección 3.
 
@@ -69,7 +69,7 @@ cd poc
 dotnet test Fcc.Gateway.Poc.slnx
 ```
 
-**Está bien si termina con:** `Con error: 0`. Hoy son 86 pruebas: Meta, HMAC y API key de conexiones, JWT, rotación de llaves JWT, límite sin Redis, registro de tráfico y la salida hacia el ERP (`SalidaTests.cs`, 55 casos).
+**Está bien si termina con:** `Con error: 0`. Hoy son 108 pruebas: Meta, HMAC y API key de conexiones, JWT, rotación de llaves JWT, límite sin Redis, registro de tráfico y la salida hacia el ERP (`SalidaTests.cs`, 77 casos, con la revisión de la ruta).
 
 ---
 
@@ -174,7 +174,7 @@ En la demo, el ERP es el backend `echo` (conexión `erp-echo` del cliente A). Co
 | ☐ | Sin clave de servicio no se pasa | `Probar-Salida -Clave inventada` y `Probar-Salida -Clave $KeyA` | `401 invalid_service_key` las dos veces: la API key de un negocio no sirve aquí |
 | ☐ | Negocio suspendido | `Suspender-Cliente -Cliente A`, luego `Probar-Salida` | `403 tenant_suspended`. Después: `Suspender-Cliente -Cliente A -Reactivar` |
 | ☐ | Solo la salida atiende `/salida` | `Enviar GET 'http://localhost:8080/salida/erp-echo/x'` | `404`: la entrada no tiene salida |
-| ☐ | Queda en el registro | `Probar-Salida`, luego `Ver-Trafico -Cantidad 5` | Fila con `direction = out`, `contrato = clientes`, `replica = gateway-out` y `path` sin la parte `?documento=...` |
+| ☐ | Queda en el registro | `Probar-Salida`, luego `Ver-Trafico -Cantidad 5` | Fila con `direction = out`, `contrato = clientes`, `replica = gateway-out` y `path` = `/salida/erp-echo`: el registro guarda solo `/salida/{conexion}`, sin la ruta ni la parte `?...`, porque ahí puede ir el documento de una persona |
 | ☐ | Con FCC: búsqueda de cliente | Desde FCC, buscar un cliente por documento | Pasa por `gateway-out` y aparece en `Ver-Trafico` con `direction = out` (parte de AV-07) |
 
 SSRF, reintentos, circuit breaker, límite por negocio y respuestas de más de 1 MB se prueban en `SalidaTests.cs` (sección 2b): en local no hay un ERP que se pueda hacer fallar a pedido. La demo comprueba además el bloqueo de `169.254.169.254` y una conexión nueva sin reinicio.
@@ -204,7 +204,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 
 El gateway está bien en local si se cumplen las cinco condiciones:
 
-1. `.\demo.ps1` da **59 OK, 0 con falla**, dos veces seguidas.
+1. `.\demo.ps1` da **60 OK, 0 con falla**, dos veces seguidas.
 2. Todas las casillas de la sección 3 están marcadas.
 3. En `Ver-Logs` no hay excepciones (`fail:` o `Exception`) durante las pruebas, salvo las esperadas cuando apagas Redis o PostgreSQL.
 4. Después de apagar y encender cada pieza, `Ver-Estado` vuelve a mostrar la misma `configVersion` en `gateway-a` y en `gateway-b`.
