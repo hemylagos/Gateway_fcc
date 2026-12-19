@@ -1,6 +1,7 @@
 -- SOLO LOCAL: pone FCC (corriendo en esta máquina, puerto 5180) detrás del gateway.
 -- /api y /hubs van sin credencial del gateway: FCC valida su propio token. No abrir el túnel con esto cargado.
 -- Para quitarlo: delete from edge.route where cluster_id = 'fcc'; delete from edge.cluster where cluster_id = 'fcc';
+--                delete from edge.outbound_connection where conexion = 'erp';
 begin;
 insert into edge.cluster (cluster_id, destinations, activity_timeout_ms)
 values ('fcc', '{"d1": "http://host.docker.internal:5180"}', 60000)
@@ -14,4 +15,14 @@ insert into edge.channel_binding (channel, id_type, external_id, tenant_id) valu
   ('whatsapp', 'phone_number', 'SIM-50400000000', '11111111-1111-1111-1111-111111111111'),
   ('whatsapp', 'phone_number', 'SIM-50400000001', '22222222-2222-2222-2222-222222222222')
 on conflict do nothing;
+-- Salida: la conexión erp de Farmacia Demo hacia el simulador de ERP de FCC (puerto 5182 de esta máquina).
+-- La clave es ERP_SIM_KEY del .env (dev/erp-sim): copia ahí el Erp:Clave de los user-secrets del simulador.
+insert into edge.outbound_connection
+  (tenant_id, conexion, base_url, auth_strategy, auth_settings, secret_ref, allowed_hosts, es_sistema_prueba)
+values
+  ('11111111-1111-1111-1111-111111111111', 'erp', 'http://host.docker.internal:5182', 'api_key', '{"header":"X-Api-Key"}',
+   'dev/erp-sim', '{host.docker.internal}', true)
+on conflict (tenant_id, conexion) do update set base_url = excluded.base_url, auth_strategy = excluded.auth_strategy,
+  auth_settings = excluded.auth_settings, secret_ref = excluded.secret_ref, allowed_hosts = excluded.allowed_hosts,
+  es_sistema_prueba = excluded.es_sistema_prueba, active = true;
 commit;

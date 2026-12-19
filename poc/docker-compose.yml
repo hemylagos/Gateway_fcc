@@ -1,5 +1,7 @@
 # Prueba de concepto del gateway FCC: 2 réplicas detrás de un balanceador, PostgreSQL, Redis y un backend de prueba.
 #   Balanceador: http://localhost:8080   Réplica a: http://localhost:8081   Réplica b: http://localhost:8082
+#   Salida hacia el ERP (rol egress): http://localhost:8083. Solo la usa FCC desde esta máquina:
+#   NO pasa por el balanceador ni por el túnel, y nunca se publica.
 # Los secretos NO están escritos aquí: se leen del archivo .env (ver .env.example y crear-env.ps1).
 name: fcc-gateway-poc
 
@@ -41,10 +43,14 @@ services:
       HOOK_KEY_2: ${HOOK_KEY_2:?Falta HOOK_KEY_2 en .env}
       SHOPIFY_SECRET_A: ${SHOPIFY_SECRET_A:?Falta SHOPIFY_SECRET_A en .env}
       GENERIC_SECRET_B: ${GENERIC_SECRET_B:?Falta GENERIC_SECRET_B en .env}
+      FCC_SERVICE_KEY: ${FCC_SERVICE_KEY:?Falta FCC_SERVICE_KEY en .env (ejecuta .\crear-env.ps1)}
+      ERP_SIM_KEY: ${ERP_SIM_KEY:?Falta ERP_SIM_KEY en .env (ejecuta .\crear-env.ps1)}
     volumes:
       - ./db/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
       - ./db/init.sql:/fcc/init.sql:ro
       - ./db/migraciones/002-traffic-log.sql:/fcc/002-traffic-log.sql:ro
+      - ./db/migraciones/003-salida.sql:/fcc/003-salida.sql:ro
+      - ./db/salida-demo.sql:/fcc/salida-demo.sql:ro
     ports: ["127.0.0.1:${EDGE_DB_PORT:-55432}:5432"]   # solo esta máquina
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d fcc"]
@@ -81,3 +87,20 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     ports: ["127.0.0.1:8080:8080"]   # solo esta máquina; para compartir, un túnel hacia este puerto
+
+  # Salida hacia el ERP de cada negocio (ADR-021 D6): mismo binario, rol egress.
+  gateway-out:
+    build: { context: ., args: { PROJECT: Fcc.Gateway } }
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      Edge__Role: egress
+      Edge__Replica: gateway-out
+      Edge__PollSeconds: "10"
+      ConnectionStrings__Edge: Host=postgres;Database=fcc;Username=fcc_gateway_ro;Password=${GATEWAY_DB_PASSWORD:?Falta GATEWAY_DB_PASSWORD en .env}
+      ConnectionStrings__TrafficLog: Host=postgres;Database=fcc;Username=fcc_gateway_log;Password=${TRAFFIC_DB_PASSWORD:?Falta TRAFFIC_DB_PASSWORD en .env};Maximum Pool Size=2
+      Logging__LogLevel__Default: Information
+      Logging__LogLevel__Microsoft.AspNetCore: Warning
+      Logging__LogLevel__System.Net.Http.HttpClient: Warning   # en Information escribe la URL con la ?consulta
+    extra_hosts: ["host.docker.internal:host-gateway"]   # el simulador de ERP de FCC corre en esta máquina
+    ports: ["127.0.0.1:8083:8080"]   # solo esta máquina. NUNCA abrir este puerto con un túnel

@@ -17,7 +17,9 @@ public sealed record TrafficEntry(
     long? ReqBytes,
     string? LimitState,
     string TraceId,
-    string? Error);
+    string? Error,
+    string Direction = "in",        // in | out (salida hacia el ERP)
+    string? Contrato = null);       // contrato de FCC, solo en la salida
 
 /// <summary>
 /// Registro de tráfico sin bloquear (ADR-021 D7). Canal acotado: si se llena se descarta el REGISTRO, nunca la llamada.

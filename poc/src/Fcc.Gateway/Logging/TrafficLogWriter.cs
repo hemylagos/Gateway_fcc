@@ -19,6 +19,8 @@ public sealed class TrafficLogWriter(
 
     private DateTimeOffset _nextMaintenance = DateTimeOffset.MinValue;
     private bool _failing;
+    // La columna contrato llega con la migración 003. Sin ella, la entrada sigue guardando sin ese dato.
+    private bool _hasContrato;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -95,13 +97,19 @@ public sealed class TrafficLogWriter(
             await using var cmd = new NpgsqlCommand("select edge.traffic_log_mantener($1)", conn)
                 { Parameters = { new() { Value = configuration.GetValue("TrafficLog:RetentionDays", 7) } } };
             await cmd.ExecuteNonQueryAsync(timeout.Token);
+            await using var col = new NpgsqlCommand("""
+                select exists (select from information_schema.columns
+                               where table_schema = 'edge' and table_name = 'traffic_log' and column_name = 'contrato')
+                """, conn);
+            _hasContrato = (bool)(await col.ExecuteScalarAsync(timeout.Token) ?? false);
             _nextMaintenance = DateTimeOffset.UtcNow.AddHours(1);
         }
 
-        await using (var w = await conn.BeginBinaryImportAsync("""
-            copy edge.traffic_log (id, ts, replica, tenant_id, tenant_marker, route_id, credential_id, method, path,
-              status_code, latency_ms, req_bytes, limit_state, trace_id, error_code) from stdin (format binary)
-            """, timeout.Token))
+        var copy = $"""
+            copy edge.traffic_log (id, ts, replica, tenant_id, tenant_marker, direction, route_id, credential_id, method, path,
+              status_code, latency_ms, req_bytes, limit_state, trace_id, error_code{(_hasContrato ? ", contrato" : "")}) from stdin (format binary)
+            """;
+        await using (var w = await conn.BeginBinaryImportAsync(copy, timeout.Token))
         {
             foreach (var e in batch)
             {
@@ -112,6 +120,7 @@ public sealed class TrafficLogWriter(
                 if (e.TenantId is { } t) await w.WriteAsync(t, NpgsqlDbType.Uuid, timeout.Token);
                 else await w.WriteNullAsync(timeout.Token);
                 await Text(w, e.TenantMarker, timeout.Token);
+                await Text(w, e.Direction, timeout.Token);
                 await Text(w, e.RouteId, timeout.Token);
                 await Text(w, e.CredentialId, timeout.Token);
                 await Text(w, e.Method, timeout.Token);
@@ -123,6 +132,7 @@ public sealed class TrafficLogWriter(
                 await Text(w, e.LimitState, timeout.Token);
                 await Text(w, e.TraceId, timeout.Token);
                 await Text(w, e.Error, timeout.Token);
+                if (_hasContrato) await Text(w, e.Contrato, timeout.Token);
             }
             await w.CompleteAsync(timeout.Token);
         }

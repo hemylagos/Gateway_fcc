@@ -6,17 +6,32 @@ $ErrorActionPreference = 'Stop'
 $plantilla = Join-Path $PSScriptRoot '.env.example'
 $destino = Join-Path $PSScriptRoot '.env'
 
-if (Test-Path $destino) {
-    Write-Host 'Ya existe un .env; no lo toco. Si quieres uno nuevo, bórralo y vuelve a ejecutar este script.' -ForegroundColor Yellow
-    Write-Host 'Ojo: si cambias los secretos, recrea la base con: docker compose down -v; docker compose up -d --build' -ForegroundColor Yellow
-    return
-}
-
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 function New-Secreto {
     $bytes = New-Object byte[] 24
     $rng.GetBytes($bytes)
     return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+if (Test-Path $destino) {
+    # No cambia ningún valor que ya exista: solo agrega las variables nuevas de la plantilla que falten.
+    $existentes = @{}
+    foreach ($l in Get-Content $destino -Encoding UTF8) { if ($l -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') { $existentes[$Matches[1]] = $true } }
+    $nuevas = @(foreach ($l in Get-Content $plantilla -Encoding UTF8) {
+        if ($l -match '^([A-Z0-9_]+)=cambia-esto$' -and -not $existentes.ContainsKey($Matches[1])) { $Matches[1] }
+    })
+    if ($nuevas.Count -eq 0) {
+        Write-Host 'Ya existe un .env con todas las variables; no lo toco. Si quieres uno nuevo, bórralo y vuelve a ejecutar este script.' -ForegroundColor Yellow
+        Write-Host 'Ojo: si cambias los secretos, recrea la base con: docker compose down -v; docker compose up -d --build' -ForegroundColor Yellow
+        return
+    }
+    $texto = [IO.File]::ReadAllText($destino)
+    if ($texto.Length -gt 0 -and -not $texto.EndsWith("`n")) { $texto += "`n" }
+    foreach ($n in $nuevas) { $texto += "$n=$(New-Secreto)`n" }
+    [IO.File]::WriteAllText($destino, $texto, (New-Object Text.UTF8Encoding $false))
+    Write-Host "Agregadas al .env, con valores aleatorios: $($nuevas -join ', ')" -ForegroundColor Green
+    Write-Host 'Los valores que ya tenías no cambiaron. Para que la base las use: docker compose down -v; docker compose up -d --build' -ForegroundColor Yellow
+    return
 }
 
 $lineas = foreach ($l in Get-Content $plantilla -Encoding UTF8) {

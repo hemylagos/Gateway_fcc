@@ -181,6 +181,27 @@ public sealed class EdgeConfigLoader(
             while (await r.ReadAsync(ct))
                 limits[EdgeData.LimitKey(r.GetString(0), r.GetString(1))] = new PlanLimit(r.GetInt32(2), r.GetInt32(3), r.GetBoolean(4));
 
+        // ---------- salida hacia el ERP (solo el rol egress: la entrada no guarda credenciales de ERP) ----------
+        var outboundRows = new List<(Guid Tenant, string Conexion, string BaseUrl, string Strategy, string Settings, string? SecretRef,
+            string[] Hosts, int TimeoutMs, string ContractTimeouts, bool Prueba)>();
+        var serviceKeys = new Dictionary<string, ServiceCredential>();
+        if (configuration.IsEgress())
+        {
+            await using (var r = await Reader(conn, tx, """
+                select tenant_id, conexion, base_url, auth_strategy, auth_settings::text, secret_ref, allowed_hosts,
+                       timeout_ms, timeouts_contrato::text, es_sistema_prueba
+                from edge.outbound_connection where active
+                """, ct))
+                while (await r.ReadAsync(ct))
+                    outboundRows.Add((r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
+                        r.IsDBNull(5) ? null : r.GetString(5), r.GetFieldValue<string[]>(6), r.GetInt32(7), r.GetString(8), r.GetBoolean(9)));
+
+            await using (var r = await Reader(conn, tx,
+                "select credential_id, key_hash, scope from edge.service_credential where active and scope = 'salida'", ct))
+                while (await r.ReadAsync(ct))
+                    serviceKeys[r.GetString(1).ToLowerInvariant()] = new ServiceCredential(r.GetString(0), r.GetString(1), r.GetString(2));
+        }
+
         await tx.CommitAsync(ct);
 
         // ---------- validación por elemento ----------
@@ -236,6 +257,15 @@ public sealed class EdgeConfigLoader(
             else routes.Add(route);
         }
 
+        var outbound = new Dictionary<string, OutboundConnection>();
+        foreach (var o in outboundRows)
+        {
+            var (connection, error) = Salida.SalidaExtensions.Build(o.Tenant, o.Conexion, o.BaseUrl, o.Strategy, o.Settings,
+                o.SecretRef, o.Hosts, o.TimeoutMs, o.ContractTimeouts, o.Prueba, secrets);
+            if (connection is null) excluded.Add(new ExcludedItem("outbound_connection", $"{o.Tenant}/{o.Conexion}", error!));
+            else outbound[EdgeData.OutboundKey(o.Tenant, o.Conexion)] = connection;
+        }
+
         foreach (var item in excluded)
             logger.LogWarning("Excluido {Kind} '{Id}': {Error}", item.Kind, item.Id, item.Error);
 
@@ -257,7 +287,9 @@ public sealed class EdgeConfigLoader(
             bindings.ToFrozenDictionary(),
             connections.ToFrozenDictionary(),
             apiKeys.ToFrozenDictionary(),
-            limits.ToFrozenDictionary()), excluded);
+            limits.ToFrozenDictionary(),
+            outbound.ToFrozenDictionary(),
+            serviceKeys.ToFrozenDictionary()), excluded);
 
         logger.LogInformation(
             "Configuración v{Version} aplicada ({Reason}): {Tenants} tenants, {Routes} rutas, {Excluded} excluidos, rutas {RouteState}",

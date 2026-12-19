@@ -2,15 +2,15 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`) y `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`).
-- **Verificación general:** `demo.ps1` pasa **49 de 49** (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). `dotnet test Fcc.Gateway.Poc.slnx`: **31 de 31**.
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3` y el avance 3 en `87e070b` y el avance 4 en `cc3187e` y `82887a0`. Los ajustes de `CAMBIOS-GATEWAY-5.md`, sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) y `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tiene 59 y pasó **59 de 59**. `dotnet test Fcc.Gateway.Poc.slnx`: **86 de 86** (31 hasta el avance 4).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, y los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee`. La salida hacia el ERP (AV-08), sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
 | Campo | Significado |
 |---|---|
-| **ID** | `COR-` corrección de la primera revisión · `AJ-` ajuste de la segunda revisión · `AV-` avance 3 y 4 · `FCC-` acuerdo con FCC · `EXT-` corrección no pedida · `PRU-` corrección de las pruebas |
+| **ID** | `COR-` corrección de la primera revisión · `AJ-` ajuste de la segunda revisión · `AV-` avances 3 en adelante · `FCC-` acuerdo con FCC · `EXT-` corrección no pedida · `PRU-` corrección de las pruebas |
 | **Estado** | ✅ Hecho y probado · 🟡 Hecho en parte o sin prueba funcional · ❌ No hecho |
 
 ## Resumen
@@ -42,6 +42,8 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-04 | 2026-12-18 | Registro de tráfico en `edge.traffic_log` | ✅ (decisión temporal) |
 | AV-05 | 2026-12-18 | Pruebas automáticas del código (`dotnet test`) | ✅ |
 | AV-06 | 2026-12-18 | `Ver-Trafico` y verificación del registro en la demo | ✅ |
+| AV-07 | — | Mensaje de punta a punta con FCC | ❌ (pendiente, necesita FCC) |
+| AV-08 | 2026-12-19 | Salida hacia el ERP (rol `egress`, `gateway-out`) | 🟡 (falta la segunda corrida de la demo) |
 
 ---
 
@@ -305,10 +307,47 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 - **Verificación:** demo **49 de 49**. Si falla solo esta verificación, la base es anterior al 2026-12-18 y no tiene la tabla (pasó en una máquina del equipo; se arregla con `docker compose down -v`).
 - **Estado:** ✅
 
+## Salida hacia el ERP (`CAMBIOS-GATEWAY-6.md`)
+
+### AV-08 · Salida hacia el ERP
+- **Pedido:** que FCC llame al ERP de cada negocio por el gateway, sin conocer su host ni su clave (ADR-021 D6, contrato v1 de `CAMBIOS-GATEWAY-6.md`).
+- **Cambio:**
+  - **Mismo binario, otro rol.** Con `Edge__Role=egress` el gateway solo atiende `/salida/{conexion}{ruta}`, `/healthz`, `/readyz` y `/edge/status`. No usa Redis, ni el límite por IP, ni los secretos de Meta. Con el rol de entrada, `/salida` responde 404.
+  - **Servicio `gateway-out`** en `127.0.0.1:8083`, fuera del balanceador y del túnel.
+  - **Orden del contrato (1.2):** clave de servicio (`401 invalid_service_key`) → negocio (`404 unknown_tenant`, `403 tenant_suspended`) → conexión (`404 unknown_connection`) → destino (`403 destination_blocked`) → límite por negocio (`429 too_many_outbound`) → circuit breaker (`503 circuit_open`) → llamada con reintentos → registro.
+  - **Dos tipos de respuesta (1.3):** si el ERP respondió, su código y su cuerpo con `X-Fcc-Upstream-Status`; si no, `X-Fcc-Error` y `{"error","traceId"}`. Los `X-Fcc-*` que mande el ERP se quitan, para que no pueda fingir un error del gateway.
+  - **SSRF:** solo HTTPS, salvo `es_sistema_prueba`; host en `allowed_hosts`; el DNS se revisa al conectar y se conecta a la IP revisada. Si una sola IP del nombre es interna, se bloquea. El `HttpClient` no sigue redirecciones ni usa el proxy del sistema.
+  - **Reintentos:** solo GET, HEAD o con `Idempotency-Key`; como máximo 2, con espera creciente, ante tiempo agotado, error de conexión, 502, 503 o 504.
+  - **Credenciales** `api_key`, `bearer` y `basic`, leídas de `edge.dev_secret`.
+  - **Datos:** migración `003-salida.sql` con `edge.outbound_connection` y `edge.service_credential`, que corre `init.sh` al crear la base, y `salida-demo.sql`, con la clave de servicio de FCC (solo su hash) y la conexión `erp-echo`. `fcc-local.sql` agrega la conexión `erp` al simulador de ERP de FCC.
+  - **Secretos nuevos en el `.env`:** `FCC_SERVICE_KEY` y `ERP_SIM_KEY`. `crear-env.ps1` ahora agrega a un `.env` existente las variables que le falten, sin cambiar las que ya tiene.
+  - **Herramientas:** `Probar-Salida`, `Ver-Estado 8083`, y `Ver-Trafico` con las columnas `direction` y `contrato`.
+- **Ajustes al documento** (avisar a Rubén; ninguno cambia lo que Kiro programa, salvo el punto 2, que es de configuración):
+  1. **SSRF en un sistema de prueba.** El documento bloquea toda IP privada y solo exceptúa `host.docker.internal`. Pero el ERP de la demo (echo) tiene una IP privada de Docker, y el de las pruebas, `127.0.0.1`. En una conexión `es_sistema_prueba` se permiten IP privadas y loopback, solo para los hosts de su `allowed_hosts`. Link-local y los metadatos de AWS (`169.254.169.254`, `fd00:ec2::254`) se bloquean siempre.
+  2. **Dirección de la salida.** `http://gateway-out:8080` solo existe dentro de Docker. FCC corre en la máquina y llama a `http://localhost:8083`. FCC debe leer esa dirección de su configuración.
+  3. **Trazas.** El documento decía "se continúa" (1.1) y "traza propia hacia el ERP" (1.2, paso 5). Se hacen las dos: la salida continúa la traza de FCC, y `X-Correlation-Id` y `trace_id` son los de FCC; el ERP recibe un `traceparent` nuevo, sin el id de FCC. Por eso el propagador que ignora la traza de afuera solo se registra con el rol de entrada.
+  4. **Redirecciones.** No estaban en el documento. Seguir una redirección hacia una IP interna saltaría la revisión SSRF. No se siguen: la respuesta `3xx` llega a FCC tal cual, con `X-Fcc-Upstream-Status`, como cualquier respuesta del ERP.
+  5. **Qué cuenta en el circuit breaker.** Se cuenta la llamada completa, no cada intento: un GET con sus 2 reintentos fallidos es una falla. Cuentan el tiempo agotado, el error de conexión y las respuestas 502, 503 y 504; un 4xx del ERP no. El estado es de cada réplica, en memoria.
+  6. **`direction = 'out'`**, no `'salida'`: la tabla ya usa `'in'` para la entrada. El contrato va en una columna nueva, `contrato`.
+  7. **Cuerpo de FCC de hasta 1 MiB**, como en la entrada. Si es más grande, `413 body_too_large`. Es un código que el contrato no tenía.
+  8. **Tiempo por contrato:** columna nueva `timeouts_contrato` (p. ej. `{"productos": 8000}`), porque el documento lo pedía y la tabla no tenía dónde guardarlo.
+  9. **`X-Fcc-Contrato` no se exige.** Si falta, la llamada sigue con el tiempo de la conexión y el registro queda sin contrato. Exigirlo agregaría otro código de error al contrato.
+  10. **Migración aparte.** `003-salida.sql` no se copió en `init.sql`: `init.sh` la corre al crear la base, igual que la 002. Así hay un solo lugar con las tablas. Además, da permiso de lectura al rol del gateway y agrega las tablas al trigger de versión, que el documento no mencionaba.
+  11. **Validación por elemento:** una conexión con la URL mal escrita, sin su secreto o con un secreto `basic` sin `usuario:clave` se excluye y aparece en `excluded` de `/edge/status`. HTTP, un host fuera de la lista o una IP interna no la excluyen: esas se rechazan en cada llamada con 403, para que FCC vea la causa.
+  12. **Circuit breaker y límite hechos a mano**, sin Polly. Así se controla exactamente qué cuenta como falla (punto 5), y no hace falta agregar paquetes.
+- **Archivos:** `poc/src/Fcc.Gateway/Salida/` (`SalidaHandler.cs`, `SsrfGuard.cs`, `Resiliencia.cs`, `SalidaExtensions.cs`), `Program.cs`, `Edge/EdgeConfigLoader.cs`, `Edge/EdgeModels.cs`, `Edge/EdgeState.cs`, `Logging/TrafficLog.cs`, `Logging/TrafficLogWriter.cs`, `poc/src/Fcc.EchoBackend/Program.cs`, `poc/db/migraciones/003-salida.sql`, `poc/db/salida-demo.sql`, `poc/db/init.sh`, `poc/db/locales/fcc-local.sql`, `poc/docker-compose.yml`, `poc/.env.example`, `poc/crear-env.ps1`, `poc/demo.ps1`, `poc/probar.ps1`, `poc/tests/Fcc.Gateway.Tests/SalidaTests.cs`, `poc/README.md`, `docs/pruebas/guia-validacion-gateway.md`.
+- **Verificación:**
+  - `SalidaTests.cs`: 55 casos con un ERP falso en memoria, que cuenta también las conexiones TCP. Cubren todo el cuadro 2.1 del documento, más redirecciones, encabezados `X-Fcc-*` del ERP, codificación de la ruta, `bearer` y `basic`, tiempo por contrato, circuito medio abierto, 4xx que no abren el circuito, reglas de direcciones IPv4 e IPv6 y conexiones mal configuradas. `dotnet test`: **86 de 86**.
+  - **Pruebas que fallan si se quita lo que comprueban:** en una copia se quitó cada protección y falló al menos una prueba: DNS revisado al conectar, 169.254 siempre bloqueada, solo HTTPS, `allowed_hosts`, redirecciones, regla de reintentos, máximo de reintentos, `X-Fcc-Upstream-Status`, `X-Fcc-Error`, `X-Fcc-*` en la ida y en la vuelta, 4xx fuera del circuito, circuito abierto, negocio suspendido, límite por negocio, límite de 1 MB y tiempo por contrato.
+  - **Nota:** la IP escrita en la URL se revisa dos veces, al armar el destino y al conectar. Quitando solo la primera, la segunda la cubre y la prueba pasa; quitando las dos, falla.
+  - **Docker, aparte del stack de la demo:** con PostgreSQL, `echo` y la imagen nueva en contenedores temporales y claves falsas: `init.sh` crea la base con la migración 003 y los datos de la demo; 003 y `salida-demo.sql` se pueden correr dos veces; `fcc-local.sql` carga la conexión `erp`. `gateway-out` respondió 200 con la credencial correcta y sin `X-Fcc-*`, 404 `unknown_connection`, 401, 502 hacia el simulador apagado, y 403 hacia `169.254.169.254` y hacia la IP privada de `echo` en una conexión normal. Además, continuó la traza de FCC y guardó cada llamada con `direction = out` y sin `?...`. Con el rol de entrada, `/salida` dio 404, `/v1` siguió igual y el registro siguió guardando aun sin la columna `contrato` (base anterior), con `logDropped: 0`.
+  - **Demo:** sección "Salida hacia el ERP", con 10 verificaciones nuevas. Con la base recreada (`.\crear-env.ps1`, luego `docker compose down -v; docker compose up -d --build`), la demo dio **59 de 59** el 2026-12-19. La primera vez se cortó porque el `.env` no tenía `FCC_SERVICE_KEY` ni `ERP_SIM_KEY`; ahora `demo.ps1` lo avisa al inicio. Falta una segunda corrida seguida.
+- **Estado:** 🟡 hasta que la demo pase una segunda vez seguida.
+
 ---
 
 ## Pendientes que deja esta bitácora
-1. Mensaje de punta a punta con FCC: del simulador de WhatsApp a la consola de FCC y de vuelta, con SignalR conectado 5 minutos (`CAMBIOS-GATEWAY-5.md`, tarea 3). Anotar el resultado como **AV-07**, aunque falle. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas.**
+1. Mensaje de punta a punta con FCC: del simulador de WhatsApp a la consola de FCC y de vuelta, con SignalR conectado 5 minutos (`CAMBIOS-GATEWAY-5.md`, tarea 3). Con la salida lista, agregar: buscar un cliente por documento desde FCC, por la conexión `erp`, y verlo en `Ver-Trafico` con `direction = 'out'`. Anotar el resultado como **AV-07**, aunque falle. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.**
 2. Estado de la última recarga en `/edge/status` (CA-18), caché de configuración en disco (CA-12) y enmascarado de cuerpos (CA-13).
 3. *Span link* y exportación a OpenTelemetry (COR-06).
 4. FCC: leer `X-Fcc-Tenant-Status` en la ingesta y cambiar su ruta a `/webhooks/meta`.
@@ -316,12 +355,13 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 5. Decidir con FCC los temas FCC-04, FCC-05 y FCC-06.
 6. JWT contra la identidad real y `/readyz` revisando el JWKS (FCC-07).
 7. Registro de tráfico a SQS y S3 con enmascarado. Hoy va directo a `edge.traffic_log` (AV-04).
+8. Salida: confirmar con Rubén los ajustes de AV-08 (sobre todo 1, 2 y 3); OAuth2, HMAC y mTLS hacia el ERP; secretos en Secrets Manager.
 
 ## Cómo agregar una entrada nueva
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-08 · Título corto
+### AV-09 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

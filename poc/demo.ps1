@@ -13,6 +13,14 @@ $B  = 'http://localhost:8082'
 # Secretos: se leen del archivo .env (no se sube a git). Ver crear-env.ps1.
 . (Join-Path $PSScriptRoot 'env.ps1')
 $Secrets = Read-DotEnv
+# Sin estas claves docker compose no puede leer la configuración y la demo se cortaría a la mitad.
+$faltan = @('FCC_SERVICE_KEY', 'ERP_SIM_KEY') | Where-Object { -not $Secrets[$_] }
+if ($faltan) {
+    Write-Host "Faltan en el .env: $($faltan -join ', ')." -ForegroundColor Red
+    Write-Host 'Ejecuta .\crear-env.ps1 (agrega las que falten sin cambiar las demás) y recrea la base:' -ForegroundColor Yellow
+    Write-Host '  docker compose down -v; docker compose up -d --build' -ForegroundColor Yellow
+    exit 1
+}
 $MetaSecret = $Secrets.META_APP_SECRET
 $KeyA = $Secrets.DEMO_KEY_A
 $KeyB = $Secrets.DEMO_KEY_B
@@ -313,6 +321,71 @@ Check 'El tenant A no se ve afectado' ($ra.Status -eq 200)
 $mb = $null
 for ($i = 1; $i -le 5; $i++) { $b5 = Meta-Body '200000000000002' '220000000000002'; $mb = Send-Edge POST "$LB/webhooks/meta" $b5 (Meta-Headers $b5) }
 Check 'Meta sobre el límite NO se rechaza: pasa marcado over' ($mb.Status -eq 200 -and $mb.Json.fcc.'X-Fcc-Limit-State' -eq 'over') $mb.Text
+
+# ---------------------------------------------------------------------------
+Section 'Salida hacia el ERP (SPEC-020, CAMBIOS-GATEWAY-6)'
+# En la demo el "ERP" es el backend echo, dentro de Docker: no depende de FCC.
+$OUT = 'http://localhost:8083'
+$ServiceKey = $Secrets.FCC_SERVICE_KEY
+if (-not $ServiceKey -or -not $Secrets.ERP_SIM_KEY) {
+    Check 'FCC_SERVICE_KEY y ERP_SIM_KEY en el .env' $false 'ejecuta .\crear-env.ps1 y recrea la base: docker compose down -v; docker compose up -d --build'
+} else {
+    $TenantA = '11111111-1111-1111-1111-111111111111'
+    function Salida-Headers([string]$Key = $ServiceKey) { return @{ 'X-Fcc-Service-Key' = $Key; 'X-Fcc-Tenant-Id' = $TenantA; 'X-Fcc-Contrato' = 'clientes' } }
+    function Header-Value($r, [string]$Name) { $v = $null; if ($r.Headers -and $r.Headers.TryGetValues($Name, [ref]$v)) { return ($v -join ',') }; return $null }
+    $deadline = (Get-Date).AddSeconds(60)
+    do { $ro = Send-Edge GET "$OUT/readyz"; if ($ro.Status -eq 200) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $deadline)
+    Check 'gateway-out (rol egress) está listo en 127.0.0.1:8083' ($ro.Status -eq 200) "$($ro.Status) $($ro.Text)"
+
+    $erpHash = Hex ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($Secrets.ERP_SIM_KEY)))
+    $fccTrace = 'f' * 32
+    $h = Salida-Headers; $h['traceparent'] = "00-$fccTrace-00f067aa0ba902b7-01"
+    $r = Send-Edge GET "$OUT/salida/erp-echo/api/farmacia/clientes?documento=0801199012345" $null $h
+    $sinFcc = @($r.Json.headers | Where-Object { $_ -like 'X-Fcc-*' }).Count -eq 0
+    Check 'GET por la salida -> 200; el ERP recibe la credencial y ningún X-Fcc-*' ($r.Status -eq 200 -and (Header-Value $r 'X-Fcc-Upstream-Status') -eq '200' -and $r.Json.apiKeySha256 -eq $erpHash -and $sinFcc -and $r.Json.query -eq '?documento=0801199012345') $r.Text
+    $corrOut = Header-Value $r 'X-Correlation-Id'
+    Check 'La salida continúa la traza de FCC, y el ERP recibe una traza propia' ($corrOut -eq $fccTrace -and $r.Json.traceparent -and $r.Json.traceparent -notlike "*$fccTrace*") "correlación: $corrOut, ERP: $($r.Json.traceparent)"
+
+    $r = Send-Edge GET "$OUT/salida/no-existe/api/clientes" $null (Salida-Headers)
+    Check 'Conexión que no existe -> 404 unknown_connection, sin X-Fcc-Upstream-Status' ($r.Status -eq 404 -and $r.Json.error -eq 'unknown_connection' -and -not (Header-Value $r 'X-Fcc-Upstream-Status')) $r.Text
+    $r = Send-Edge GET "$OUT/salida/erp-echo/api/clientes" $null (Salida-Headers 'clave-inventada')
+    Check 'Clave de servicio incorrecta -> 401 invalid_service_key' ($r.Status -eq 401 -and $r.Json.error -eq 'invalid_service_key') $r.Text
+    $r = Send-Edge GET "$OUT/salida/erp-echo/api/clientes" $null @{ 'X-Fcc-Service-Key' = $KeyA; 'X-Fcc-Tenant-Id' = $TenantA }
+    Check 'La API key de un negocio no sirve como clave de servicio -> 401' ($r.Status -eq 401) $r.Text
+    $r = Send-Edge GET "$LB/salida/erp-echo/api/clientes" $null (Salida-Headers)
+    Check 'La entrada (balanceador) no atiende /salida -> 404' ($r.Status -eq 404) "$($r.Status)"
+
+    # Destino a los metadatos de AWS: bloqueado aunque sea un sistema de prueba y esté en allowed_hosts.
+    Psql @"
+delete from edge.outbound_connection where conexion in ('metadatos', 'erp-nueva');
+insert into edge.outbound_connection (tenant_id, conexion, base_url, auth_strategy, allowed_hosts, es_sistema_prueba)
+  values ('$TenantA', 'metadatos', 'http://169.254.169.254', 'none', '{169.254.169.254}', true);
+"@
+    $deadline = (Get-Date).AddSeconds(10)
+    do { $r = Send-Edge GET "$OUT/salida/metadatos/latest/meta-data" $null (Salida-Headers); if ($r.Json.error -ne 'unknown_connection') { break }; Start-Sleep -Milliseconds 100 } while ((Get-Date) -lt $deadline)
+    Check 'Destino 169.254.169.254 -> 403 destination_blocked' ($r.Status -eq 403 -and $r.Json.error -eq 'destination_blocked') $r.Text
+
+    Start-Sleep -Seconds 2   # el registro se guarda por lotes, cada segundo
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $filas = docker compose exec -T postgres psql -At -U postgres -d fcc -c "select count(*) from edge.traffic_log where trace_id = '$corrOut' and direction = 'out' and contrato = 'clientes' and path = '/salida/erp-echo/api/farmacia/clientes'" 2>$null
+    $ErrorActionPreference = $old
+    Check "La llamada quedó en edge.traffic_log con direction = 'out' y sin la parte ?..." ("$filas".Trim() -eq '1') "filas: $filas"
+
+    # Conexión nueva sin reinicio.
+    $t0 = Get-Date
+    Psql @"
+insert into edge.outbound_connection (tenant_id, conexion, base_url, auth_strategy, auth_settings, secret_ref, allowed_hosts, es_sistema_prueba)
+  values ('$TenantA', 'erp-nueva', 'http://echo:8080', 'api_key', '{"header":"X-Api-Key"}', 'dev/erp-sim', '{echo}', true);
+"@
+    $ok = $false
+    while (((Get-Date) - $t0).TotalSeconds -lt 10 -and -not $ok) {
+        $ok = (Send-Edge GET "$OUT/salida/erp-nueva/api/productos" $null (Salida-Headers)).Status -eq 200
+        if (-not $ok) { Start-Sleep -Milliseconds 100 }
+    }
+    $ms = [int]((Get-Date) - $t0).TotalMilliseconds
+    Check "Conexión nueva activa en $ms ms, sin reinicio (meta <= 5000)" ($ok -and $ms -le 5000)
+    Psql "delete from edge.outbound_connection where conexion in ('metadatos', 'erp-nueva');"
+}
 
 # ---------------------------------------------------------------------------
 Section 'Caídas de dependencias (CA-09, CA-19, CA-14 simplificado)'

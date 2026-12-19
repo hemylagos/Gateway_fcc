@@ -13,12 +13,12 @@ Requisitos: Docker Desktop corriendo y PowerShell.
 ```powershell
 cd C:\Users\elagos\Desktop\Proyects\Gateway_fcc\poc
 Set-ExecutionPolicy -Scope Process Bypass -Force   # solo afecta a esta ventana
-.\crear-env.ps1                                    # una sola vez: crea .env con secretos aleatorios
+.\crear-env.ps1                                    # crea .env con secretos aleatorios, o le agrega los que falten
 docker compose down -v                             # empieza de cero
 docker compose up -d --build
 ```
 
-Esto levanta 6 contenedores: balanceador (`:8080`), dos réplicas del gateway (`:8081` y `:8082`), PostgreSQL, Redis y un backend de prueba (`echo`) que devuelve lo que recibió.
+Esto levanta 7 contenedores: balanceador (`:8080`), dos réplicas del gateway (`:8081` y `:8082`), la salida hacia el ERP (`gateway-out`, `:8083`), PostgreSQL, Redis y un backend de prueba (`echo`) que devuelve lo que recibió. En la demo, `echo` hace también de ERP.
 
 ### Si quieres probar la implementación real (no la PoC)
 
@@ -50,13 +50,15 @@ Para que las pruebas automáticas funcionen sin cambios, la implementación real
 .\demo.ps1
 ```
 
-**Está bien si termina con:** `Resultado: 49 OK, 0 con falla`.
+**Está bien si termina con:** `Resultado: 59 OK, 0 con falla`.
 
 Si algo falla, la línea `[FALLA]` dice qué criterio no se cumple y qué respondió el gateway. Para revisarlo a mano, usa la sección 3.
 
 > Si falla solo el límite (`200,200,200,200,429...`), puede ser que la prueba haya caído justo en el cambio de minuto. Vuelve a correrla.
 
 > Si falla solo "La llamada quedó en edge.traffic_log", tu base es anterior al 2026-12-18 y no tiene la tabla del registro. Bórrala y vuelve a crearla con `docker compose down -v` y `docker compose up -d --build`, o aplica la migración `002` como dice el README.
+
+> Si falla la sección "Salida hacia el ERP" desde la primera verificación, la base es anterior al 2026-12-19 y no tiene las tablas de la salida, o el `.env` no tiene `FCC_SERVICE_KEY` y `ERP_SIM_KEY`. Corre `.\crear-env.ps1` (agrega las que falten) y luego `docker compose down -v` y `docker compose up -d --build`.
 
 ---
 
@@ -67,7 +69,7 @@ cd poc
 dotnet test Fcc.Gateway.Poc.slnx
 ```
 
-**Está bien si termina con:** `Con error: 0`. Hoy son 31 pruebas: Meta, HMAC y API key de conexiones, JWT, rotación de llaves JWT, límite sin Redis y registro de tráfico.
+**Está bien si termina con:** `Con error: 0`. Hoy son 86 pruebas: Meta, HMAC y API key de conexiones, JWT, rotación de llaves JWT, límite sin Redis, registro de tráfico y la salida hacia el ERP (`SalidaTests.cs`, 55 casos).
 
 ---
 
@@ -160,6 +162,25 @@ Marca cada casilla cuando obtengas el resultado esperado.
 | ☐ | Registro sin pérdidas | `Ver-Estado` y `Ver-Estado 8082` | `logDropped: 0` en las dos réplicas |
 | ☐ | RNF-07 Sin secretos en los registros | `Ver-Logs -Lineas 200` y `Ver-Trafico -Cantidad 200` | No aparece ninguna llave, firma, token ni valor del `.env` |
 
+### H. Salida hacia el ERP (rol `egress`, puerto 8083)
+
+En la demo, el ERP es el backend `echo` (conexión `erp-echo` del cliente A). Con FCC corriendo y `db/locales/fcc-local.sql` cargado, la conexión `erp` va al simulador de ERP de FCC.
+
+| ✓ | Criterio | Cómo | Resultado esperado |
+|---|---|---|---|
+| ☐ | La salida está arriba y separada | `Ver-Estado 8083` | `role: egress`, `outboundConnections` 1 o más, `serviceKeys: 1`, `circuitsOpen: 0` |
+| ☐ | Llamada correcta | `Probar-Salida` | `200`, `X-Fcc-Upstream-Status: 200`. El ERP recibió la ruta con su `?documento=...`, la credencial y **0** encabezados `X-Fcc-*` |
+| ☐ | El ERP dice "no existe" ≠ el negocio no tiene conexión | `Probar-Salida -Conexion no-existe` | `404` con `X-Fcc-Error: unknown_connection` y sin `X-Fcc-Upstream-Status` |
+| ☐ | Sin clave de servicio no se pasa | `Probar-Salida -Clave inventada` y `Probar-Salida -Clave $KeyA` | `401 invalid_service_key` las dos veces: la API key de un negocio no sirve aquí |
+| ☐ | Negocio suspendido | `Suspender-Cliente -Cliente A`, luego `Probar-Salida` | `403 tenant_suspended`. Después: `Suspender-Cliente -Cliente A -Reactivar` |
+| ☐ | Solo la salida atiende `/salida` | `Enviar GET 'http://localhost:8080/salida/erp-echo/x'` | `404`: la entrada no tiene salida |
+| ☐ | Queda en el registro | `Probar-Salida`, luego `Ver-Trafico -Cantidad 5` | Fila con `direction = out`, `contrato = clientes`, `replica = gateway-out` y `path` sin la parte `?documento=...` |
+| ☐ | Con FCC: búsqueda de cliente | Desde FCC, buscar un cliente por documento | Pasa por `gateway-out` y aparece en `Ver-Trafico` con `direction = out` (parte de AV-07) |
+
+SSRF, reintentos, circuit breaker, límite por negocio y respuestas de más de 1 MB se prueban en `SalidaTests.cs` (sección 2b): en local no hay un ERP que se pueda hacer fallar a pedido. La demo comprueba además el bloqueo de `169.254.169.254` y una conexión nueva sin reinicio.
+
+> **El puerto 8083 no se publica nunca**, ni con un túnel: con la clave de servicio se puede llamar al ERP de cualquier negocio.
+
 ---
 
 ## 4. Lo que NO se puede validar con la PoC local
@@ -174,6 +195,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 | CA-14 / CA-15 Carga y caída de réplica en AWS | Una laptop no representa producción | k6 o NBomber en AWS, con percentiles |
 | RNF-01 ≤ 10 ms p99 / RNF-02 ≤ 250 ms p99 | Igual que la anterior | Informe de carga |
 | CA-16 Aislamiento en métricas y trazas | Revisión, no prueba | Lista de verificación de la SPEC |
+| Salida: circuit breaker y límite compartidos entre réplicas | En la PoC hay una sola `gateway-out` y su estado está en memoria | Decidir si en AWS hay más de una réplica de salida y si el estado se comparte |
 | `/edge/status` cerrado a internet | En local, el balanceador responde 404 en `/edge/` con cualquier mezcla de mayúsculas; solo se ve por 8081 y 8082 | Comprobar que el ALB o el WAF lo bloquean, también con mayúsculas (`/Edge/status`) |
 
 ---
@@ -182,7 +204,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 
 El gateway está bien en local si se cumplen las cinco condiciones:
 
-1. `.\demo.ps1` da **49 OK, 0 con falla**, dos veces seguidas.
+1. `.\demo.ps1` da **59 OK, 0 con falla**, dos veces seguidas.
 2. Todas las casillas de la sección 3 están marcadas.
 3. En `Ver-Logs` no hay excepciones (`fail:` o `Exception`) durante las pruebas, salvo las esperadas cuando apagas Redis o PostgreSQL.
 4. Después de apagar y encender cada pieza, `Ver-Estado` vuelve a mostrar la misma `configVersion` en `gateway-a` y en `gateway-b`.

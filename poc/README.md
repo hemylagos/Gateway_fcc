@@ -12,6 +12,7 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 | ¿Es compatible con distintos sistemas de clientes sin código? | HMAC estilo Shopify (base64), HMAC genérico (hex, prefijo, marca de tiempo), API key con rotación | CA-20, CA-21 |
 | ¿Los límites funcionan con varias réplicas? | Contador compartido en Redis; webhooks de Meta nunca se rechazan | CA-07, CA-08 |
 | ¿Sobrevive a caídas? | Se apagan Redis, PostgreSQL y una réplica durante la demo | CA-09, CA-12, CA-14, CA-19 |
+| ¿FCC puede llamar al ERP de cada negocio sin tener su host ni su clave? | Rol `egress` (`gateway-out`): conexión por negocio, credencial, SSRF, reintentos y circuit breaker | ADR-021 D6, CAMBIOS-GATEWAY-6 |
 
 ## Resultado (2026-12-14)
 
@@ -28,6 +29,8 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 | Ruta nueva activa en las 2 réplicas, con una ruta inválida en el mismo cambio | 714 ms; la inválida excluida y reportada |
 | Webhooks con una réplica apagada | 20 de 20 entregados |
 
+**Actualización 2026-12-19 (salida hacia el ERP):** el mismo binario corre con `Edge__Role=egress` como `gateway-out`, en `127.0.0.1:8083`. FCC llama a `/salida/{conexion}{ruta}` con su clave de servicio, y el gateway pone el destino y la credencial del ERP de ese negocio. La demo agrega una sección con el backend echo como ERP, y las pruebas automáticas cubren el contrato completo (`SalidaTests.cs`). Detalle en la entrada AV-08 de la [bitácora](../docs/bitacora-correcciones.md).
+
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
 Son mediciones en una sola máquina con Docker Desktop; no reemplazan la prueba de carga en AWS (SPEC-008 CA-14 y CA-15).
@@ -36,7 +39,7 @@ Son mediciones en una sola máquina con Docker Desktop; no reemplazan la prueba 
 
 Requisitos: Docker Desktop corriendo.
 
-**Secretos.** Ningún secreto está escrito en el repositorio. Las claves de PostgreSQL, el app secret y el verify token de Meta, las API keys de prueba y los secretos HMAC se leen de un archivo `.env` que **no se sube a git** (está en `.gitignore`). `.env.example` es la plantilla. La primera vez, genera el tuyo con valores aleatorios (si tu `.env` es anterior al 2026-12-18, agrégale a mano `TRAFFIC_DB_PASSWORD` con un valor aleatorio: sin esa clave `docker compose` no arranca):
+**Secretos.** Ningún secreto está escrito en el repositorio. Las claves de PostgreSQL, el app secret y el verify token de Meta, las API keys de prueba y los secretos HMAC se leen de un archivo `.env` que **no se sube a git** (está en `.gitignore`). `.env.example` es la plantilla. La primera vez, genera el tuyo con valores aleatorios. Si ya tienes un `.env` de antes, el mismo script le agrega las variables nuevas (`TRAFFIC_DB_PASSWORD`, `FCC_SERVICE_KEY`, `ERP_SIM_KEY`) sin cambiar las que ya tienes; sin ellas `docker compose` no arranca:
 
 ```powershell
 cd poc
@@ -66,10 +69,22 @@ Para probar a mano, una cosa a la vez: `. .\probar.ps1` y luego `Ayuda`.
 | Balanceador (hace de ALB) | http://localhost:8080 |
 | Réplica a / b | http://localhost:8081 · http://localhost:8082 |
 | Estado de una réplica (el balanceador responde 404 en `/edge/`) | http://localhost:8081/edge/status |
+| Salida hacia el ERP (`gateway-out`, rol `egress`). Solo para FCC en esta máquina | http://localhost:8083/salida/{conexion}{ruta} · estado en http://localhost:8083/edge/status |
 | Backend de prueba (echo), directo y sin pasar por el gateway | http://localhost:8090 |
 | PostgreSQL | `localhost:55432` (usuario `postgres`, clave `POSTGRES_PASSWORD` de tu `.env`). Si ese puerto está ocupado, define `EDGE_DB_PORT` en el `.env` |
 
-Todos los puertos escuchan solo en `127.0.0.1`: no se ven desde otras máquinas. Para que otra persona pruebe, se publica **solo el 8080** con un túnel (ver [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md), parte 2) y se cierra al terminar.
+Todos los puertos escuchan solo en `127.0.0.1`: no se ven desde otras máquinas. Para que otra persona pruebe, se publica **solo el 8080** con un túnel (ver [docs/pruebas/informe-cambios-gateway.md](../docs/pruebas/informe-cambios-gateway.md), parte 2) y se cierra al terminar. **El 8083 (salida) no se publica nunca**: quien llegue ahí con la clave de servicio puede llamar al ERP de cualquier negocio.
+
+**Salida hacia el ERP.** FCC llama así (desde la máquina, a `http://localhost:8083`; el nombre `gateway-out:8080` solo existe dentro de Docker):
+
+```
+GET /salida/erp/api/farmacia/clientes?documento=0801199012345
+X-Fcc-Service-Key: <FCC_SERVICE_KEY del .env>
+X-Fcc-Tenant-Id: 11111111-1111-1111-1111-111111111111
+X-Fcc-Contrato: clientes
+```
+
+Si el ERP respondió, FCC recibe su código y su cuerpo con `X-Fcc-Upstream-Status`. Si el gateway no llegó o no dejó pasar, recibe `X-Fcc-Error` y `{"error","traceId"}`. La conexión `erp-echo` (en la demo) va al backend echo; la conexión `erp` de `db/locales/fcc-local.sql` va al simulador de ERP de FCC en el puerto 5182, con la clave `ERP_SIM_KEY` del `.env` (copia ahí el `Erp:Clave` de los *user-secrets* del simulador y recrea la base). Prueba a mano: `Probar-Salida`.
 
 **API con JWT.** `/v1` acepta `Authorization: Bearer <jwt>` o `X-Api-Key`. En local, los tokens se firman con `JWT_DEV_SIGNING_KEY` del `.env` (emisor `fcc-dev`, audiencia `fcc-api`, claim `tenant_id`): `Probar-Jwt`. En AWS se usa `Jwt__Authority` con las claves de la identidad de FCC.
 
@@ -83,6 +98,12 @@ Get-Content db\migraciones\001-cambios-gateway.sql -Raw | docker compose exec -T
 
 ```powershell
 Get-Content db\migraciones\002-traffic-log.sql -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U postgres -d fcc -v traffic_db_password="$TRAFFIC_DB_PASSWORD"'
+```
+
+**Base creada antes del 2026-12-19.** Crea las tablas de la salida y la columna `contrato` del registro. Los datos de la demo (la clave de servicio y la conexión `erp-echo`) necesitan los secretos, así que en ese caso lo más simple es `docker compose down -v; docker compose up -d --build`. Solo las tablas:
+
+```powershell
+Get-Content db\migraciones\003-salida.sql -Raw | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d fcc
 ```
 
 Ver el tráfico: cada llamada queda en `edge.traffic_log` (por partición diaria, se guardan 7 días). Con las pruebas manuales cargadas, `Ver-Trafico` muestra las últimas. El registro de la aplicación (errores, avisos) sigue en la consola:
@@ -107,13 +128,17 @@ src/Fcc.Gateway/
   Security/InboundVerifiers.cs      Meta, API key, HMAC configurable
   RateLimiting/TenantRateLimiter.cs Redis (Lua) con caída a límite local
   Pipeline/EdgeMiddleware.cs        limpieza X-Fcc-* → verificación → tenant → límite → encabezados → reenvío → registro
+  Salida/SalidaHandler.cs           rol egress: clave de servicio → negocio → conexión → destino → credencial → reintentos → registro
+  Salida/SsrfGuard.cs               direcciones bloqueadas, DNS revisado al conectar, HttpClient sin redirecciones ni proxy
+  Salida/Resiliencia.cs             circuit breaker por (negocio, host) y límite de llamadas a la vez por negocio
   Logging/TrafficLog.cs             canal acotado; descarta el registro, nunca la llamada
   Logging/TrafficLogWriter.cs       guarda el registro en edge.traffic_log por lotes (COPY), sin la parte ?... de la ruta
-src/Fcc.EchoBackend/                hace de ingesta y de API: devuelve lo que recibió
+src/Fcc.EchoBackend/                hace de ingesta, de API y de ERP en la demo: devuelve lo que recibió (de la credencial, solo su hash)
 db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
 db/init.sh                          pasa los secretos del .env a init.sql al crear la base
-db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log)
-db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180)
+db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida)
+db/salida-demo.sql                  clave de servicio de FCC (hash) y conexión erp-echo de la demo; lo corre init.sh
+db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180) y la conexión erp al simulador de ERP (5182)
 tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)
 .env.example / crear-env.ps1        plantilla de secretos y generador del .env local (el .env no se sube)
 env.ps1                             lee el .env para demo.ps1 y probar.ps1
@@ -127,6 +152,7 @@ probar.ps1                          pruebas manuales, una por una
 - Registro a SQS + S3 con enmascarado: aquí se escribe directo a la tabla particionada `edge.traffic_log` (decisión temporal, sin SQS ni cuerpos).
 - OpenTelemetry con exportador y *span link* de la traza externa.
 - Secretos en AWS Secrets Manager: aquí están en `edge.dev_secret`.
+- Salida: OAuth2, HMAC y mTLS hacia el ERP; el circuit breaker y el límite por negocio son de cada réplica, en memoria.
 - Caché de configuración en disco para arrancar con PostgreSQL caído (CA-12, pendiente de decisión).
 - Limpieza del diccionario local de límites degradados (crece mientras Redis está caído).
 - Pruebas de carga y percentiles (RNF-01, RNF-02).

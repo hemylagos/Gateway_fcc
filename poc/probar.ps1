@@ -22,7 +22,12 @@ function script:Enviar([string]$Method, [string]$Url, [string]$Body = $null, [ha
     foreach ($k in $Headers.Keys) { [void]$req.Headers.TryAddWithoutValidation($k, [string]$Headers[$k]) }
     Write-Host ''
     Write-Host "-> $Method $Url" -ForegroundColor DarkGray
-    foreach ($k in $Headers.Keys) { Write-Host "   $k`: $($Headers[$k])" -ForegroundColor DarkGray }
+    foreach ($k in $Headers.Keys) {
+        # Las claves no se muestran completas en pantalla.
+        $v = [string]$Headers[$k]
+        if ($k -match 'Key|Authorization' -and $v.Length -gt 6) { $v = $v.Substring(0, 4) + '...' }
+        Write-Host "   $k`: $v" -ForegroundColor DarkGray
+    }
     if ($Body) { Write-Host "   cuerpo: $Body" -ForegroundColor DarkGray }
     try {
         $res = $script:Http.SendAsync($req).GetAwaiter().GetResult()
@@ -37,14 +42,19 @@ function script:Enviar([string]$Method, [string]$Url, [string]$Body = $null, [ha
     Write-Host "<- HTTP $code $($res.ReasonPhrase)" -ForegroundColor $color
     $json = $null
     try { $json = $text | ConvertFrom-Json } catch { }
-    if ($json -and $json.backend) {
+    if ($json -and $json.backend -and $json.apiKeySha256 -ne $null -and $Url -like '*:8083/salida/*') {
+        Write-Host '   Llegó al ERP de prueba (echo) con la credencial que puso el gateway.' -ForegroundColor Green
+        Write-Host "     ruta: $($json.path)$($json.query)"
+        Write-Host "     encabezados X-Fcc-* que recibió: $(@($json.headers | Where-Object { $_ -like 'X-Fcc-*' }).Count)"
+        Write-Host "     traceparent: $($json.traceparent)"
+    } elseif ($json -and $json.backend) {
         Write-Host '   Llegó al backend. Cabeceras que puso el gateway:' -ForegroundColor Green
         $json.fcc.PSObject.Properties | ForEach-Object { Write-Host "     $($_.Name): $($_.Value)" }
         Write-Host "     traceparent: $($json.traceparent)"
     } elseif ($text) {
         Write-Host "   $text"
     }
-    foreach ($h in 'Retry-After', 'RateLimit-Remaining') {
+    foreach ($h in 'Retry-After', 'RateLimit-Remaining', 'X-Fcc-Upstream-Status', 'X-Fcc-Error', 'X-Correlation-Id') {
         $v = $null
         if ($res.Headers.TryGetValues($h, [ref]$v)) { Write-Host "   $h`: $($v -join ',')" -ForegroundColor Yellow }
     }
@@ -92,8 +102,9 @@ function Ver-Salud {
 
 function Ver-Estado {
     <# Estado de una réplica: versión de configuración, rutas, clientes, Redis, etc.
-       Va directo a la réplica (8081): el balanceador ya no expone /edge/status. Ejemplo: Ver-Estado ; Ver-Estado 8082 #>
-    param([ValidateSet(8081, 8082)][int]$Puerto = 8081)
+       Va directo a la réplica (8081): el balanceador ya no expone /edge/status. Ejemplo: Ver-Estado ; Ver-Estado 8082
+       La salida hacia el ERP (gateway-out) está en el 8083: Ver-Estado 8083 #>
+    param([ValidateSet(8081, 8082, 8083)][int]$Puerto = 8081)
     Enviar GET "http://localhost:$Puerto/edge/status"
 }
 
@@ -324,28 +335,43 @@ function Borrar-Ruta {
 
 function Apagar {
     <# Apaga una pieza para simular una caída. Ejemplo: Apagar redis ; Apagar postgres ; Apagar gateway-a #>
-    param([ValidateSet('redis', 'postgres', 'gateway-a', 'gateway-b', 'echo')][string]$Pieza)
+    param([ValidateSet('redis', 'postgres', 'gateway-a', 'gateway-b', 'gateway-out', 'echo')][string]$Pieza)
     Invoke-Compose @('stop', $Pieza) | Out-Null
     Write-Host "$Pieza apagado. Prueba ahora: Probar-Api ; Ver-Estado. Para encenderlo: Encender $Pieza" -ForegroundColor Yellow
 }
 
 function Encender {
     <# Enciende una pieza apagada. Ejemplo: Encender redis #>
-    param([ValidateSet('redis', 'postgres', 'gateway-a', 'gateway-b', 'echo')][string]$Pieza)
+    param([ValidateSet('redis', 'postgres', 'gateway-a', 'gateway-b', 'gateway-out', 'echo')][string]$Pieza)
     Invoke-Compose @('start', $Pieza) | Out-Null
     Write-Host "$Pieza encendido." -ForegroundColor Green
 }
 
 function Ver-Logs {
     <# Últimas líneas del registro de una réplica. Ejemplo: Ver-Logs ; Ver-Logs gateway-b -Lineas 50 #>
-    param([ValidateSet('gateway-a', 'gateway-b')][string]$Replica = 'gateway-a', [int]$Lineas = 20)
+    param([ValidateSet('gateway-a', 'gateway-b', 'gateway-out')][string]$Replica = 'gateway-a', [int]$Lineas = 20)
     Invoke-Compose @('logs', '--tail', "$Lineas", $Replica)
 }
 
 function Ver-Trafico {
     <# Últimas llamadas guardadas en edge.traffic_log. Ejemplo: Ver-Trafico ; Ver-Trafico -Cantidad 50 #>
     param([ValidateRange(1, 1000)][int]$Cantidad = 20)
-    Invoke-Sql "select ts, replica, method, path, route_id, tenant_id, status_code, error_code, latency_ms, trace_id from edge.traffic_log order by ts desc limit $Cantidad"
+    Invoke-Sql "select ts, replica, direction, method, path, route_id, contrato, tenant_id, status_code, error_code, latency_ms, trace_id from edge.traffic_log order by ts desc limit $Cantidad"
+}
+
+function Probar-Salida {
+    <# Llama al ERP de un negocio por la salida (gateway-out, puerto 8083), como lo hace FCC.
+       Ejemplos: Probar-Salida ; Probar-Salida -Conexion erp -Ruta '/api/farmacia/clientes?documento=0801199012345'
+                 Probar-Salida -Conexion no-existe ; Probar-Salida -Clave inventada ; Probar-Salida -Cliente B #>
+    param([string]$Conexion = 'erp-echo', [string]$Ruta = '/api/farmacia/clientes?documento=0801199012345',
+          [ValidateSet('A', 'B')][string]$Cliente = 'A', [string]$Contrato = 'clientes',
+          [string]$Clave = $script:Secrets.FCC_SERVICE_KEY,
+          [ValidateSet('GET', 'POST', 'PUT', 'PATCH', 'DELETE')][string]$Metodo = 'GET', [string]$IdempotencyKey = '')
+    if (-not $Ruta.StartsWith('/')) { $Ruta = '/' + $Ruta }
+    $h = @{ 'X-Fcc-Service-Key' = $Clave; 'X-Fcc-Tenant-Id' = $script:Tenants[$Cliente]; 'X-Fcc-Contrato' = $Contrato }
+    if ($IdempotencyKey) { $h['Idempotency-Key'] = $IdempotencyKey }
+    $cuerpo = if ($Metodo -in 'POST', 'PUT', 'PATCH') { '{"prueba":true}' } else { $null }
+    Enviar $Metodo "http://localhost:8083/salida/$Conexion$Ruta" $cuerpo $h
 }
 
 function Ayuda {
@@ -382,7 +408,12 @@ function Ayuda {
         @('Apagar redis',                     'simula caída (también postgres, gateway-a, gateway-b)'),
         @('Encender redis',                    'vuelve a encender la pieza'),
         @('Ver-Logs',                          'registro del gateway-a (o Ver-Logs gateway-b)'),
-        @('Ver-Trafico',                       'últimas llamadas guardadas en la base (-Cantidad 50)')
+        @('Ver-Trafico',                       'últimas llamadas guardadas en la base (-Cantidad 50)'),
+        @('Probar-Salida',                     'llama al ERP de prueba (echo) por la salida, puerto 8083 -> 200'),
+        @("Probar-Salida -Conexion erp -Ruta '/api/farmacia/clientes?documento=0801199012345'", 'con FCC: simulador de ERP'),
+        @('Probar-Salida -Conexion no-existe', 'conexión que no existe -> 404 unknown_connection'),
+        @('Probar-Salida -Clave inventada',    'clave de servicio incorrecta -> 401'),
+        @('Ver-Estado 8083',                   'estado de la salida: conexiones, claves y circuitos abiertos')
     ) | ForEach-Object { Write-Host ('  {0,-58} {1}' -f $_[0], $_[1]) }
     Write-Host ''
 }

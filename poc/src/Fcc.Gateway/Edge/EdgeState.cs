@@ -1,5 +1,18 @@
 namespace Fcc.Gateway.Edge;
 
+public static class EdgeRole
+{
+    /// <summary>Edge:Role = ingress (por defecto) o egress, la salida hacia el ERP (ADR-021 D6). Mismo binario.</summary>
+    public static string Get(IConfiguration configuration) => (configuration["Edge:Role"] ?? "ingress").Trim().ToLowerInvariant() switch
+    {
+        "ingress" or "" => "ingress",
+        "egress" => "egress",
+        var other => throw new InvalidOperationException($"Edge:Role '{other}' no es válido: usa ingress o egress"),
+    };
+
+    public static bool IsEgress(this IConfiguration configuration) => Get(configuration) == "egress";
+}
+
 /// <summary>Estado vivo de la réplica: datos de clientes, versión cargada y salud de las dependencias.</summary>
 public sealed class EdgeState
 {

@@ -33,6 +33,30 @@ public sealed record ApiCredential(string KeyHash, Guid TenantId, string Credent
 
 public sealed record PlanLimit(int Permits, int WindowSeconds, bool CaptureBody);
 
+/// <summary>
+/// Conexión de salida de un negocio hacia su sistema, p. ej. su ERP (tabla edge.outbound_connection, ADR-021 D6).
+/// El secreto ya viene resuelto; en producción sale de Secrets Manager.
+/// </summary>
+public sealed record OutboundConnection(
+    Guid TenantId,
+    string Conexion,
+    Uri BaseUrl,
+    string AuthStrategy,            // api_key | bearer | basic | none
+    string AuthHeader,              // solo api_key
+    string? Secret,
+    string[] AllowedHosts,
+    int TimeoutMs,
+    IReadOnlyDictionary<string, int> ContractTimeouts,
+    bool EsSistemaPrueba);
+
+public sealed record OutboundAuthSettings
+{
+    public string Header { get; init; } = "X-Api-Key";
+}
+
+/// <summary>Clave con la que FCC llama a la salida (tabla edge.service_credential).</summary>
+public sealed record ServiceCredential(string CredentialId, string KeyHash, string Scope);
+
 /// <summary>Ruta o cluster excluido por validación (ADR-021 D5: validación por elemento).</summary>
 public sealed record ExcludedItem(string Kind, string Id, string Error);
 
@@ -56,7 +80,9 @@ public sealed class EdgeData
         FrozenDictionary<string, Guid> channelBindings,
         FrozenDictionary<string, InboundConnection> connections,
         FrozenDictionary<string, ApiCredential> apiKeys,
-        FrozenDictionary<string, PlanLimit> limits)
+        FrozenDictionary<string, PlanLimit> limits,
+        FrozenDictionary<string, OutboundConnection>? outbound = null,
+        FrozenDictionary<string, ServiceCredential>? serviceKeys = null)
     {
         Version = version;
         Tenants = tenants;
@@ -64,6 +90,8 @@ public sealed class EdgeData
         Connections = connections;
         ApiKeys = apiKeys;
         Limits = limits;
+        Outbound = outbound ?? FrozenDictionary<string, OutboundConnection>.Empty;
+        ServiceKeys = serviceKeys ?? FrozenDictionary<string, ServiceCredential>.Empty;
     }
 
     public long Version { get; }
@@ -75,6 +103,10 @@ public sealed class EdgeData
     public FrozenDictionary<string, ApiCredential> ApiKeys { get; }
     /// <summary>Clave: "{plan}:{familia}".</summary>
     public FrozenDictionary<string, PlanLimit> Limits { get; }
+    /// <summary>Solo con el rol de salida. Clave: "{tenant_id}:{conexion}".</summary>
+    public FrozenDictionary<string, OutboundConnection> Outbound { get; }
+    /// <summary>Solo con el rol de salida. Clave: hash SHA-256 hex de la clave de servicio.</summary>
+    public FrozenDictionary<string, ServiceCredential> ServiceKeys { get; }
 
     /// <summary>id_type de una cuenta: WABA en WhatsApp, página en Messenger, cuenta en Instagram.</summary>
     public const string Account = "account";
@@ -83,4 +115,5 @@ public sealed class EdgeData
 
     public static string BindingKey(string channel, string idType, string externalId) => $"{channel}:{idType}:{externalId}";
     public static string LimitKey(string plan, string family) => $"{plan}:{family}";
+    public static string OutboundKey(Guid tenantId, string conexion) => $"{tenantId}:{conexion}";
 }
