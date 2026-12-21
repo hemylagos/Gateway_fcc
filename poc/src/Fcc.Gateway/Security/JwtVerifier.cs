@@ -8,7 +8,11 @@ namespace Fcc.Gateway.Security;
 
 /// <summary>
 /// Valida el JWT de la API (SPEC-008 RF-02): firma, iss, aud, exp y nbf con 30 s de tolerancia,
-/// y toma tenant_id y client_id de los claims.
+/// y toma la empresa y la credencial de los claims.
+/// Nombres de los claims (CAMBIOS-GATEWAY-9, 3.5):
+///   Jwt:TenantClaim       -> claim con el GUID de la empresa. Por defecto tenant_id; FCC usa empresa_id.
+///   Jwt:CredentialClaims  -> lista separada por comas; se usa el primero que exista. Por defecto client_id;
+///                            para FCC, "client_id,sub" (sub es el GUID del agente).
 /// Claves, en este orden:
 ///   Jwt:Authority      -> metadatos OIDC y JWKS de la identidad de FCC (SPEC-005), en caché con rotación.
 ///   Jwt:DevSigningKey  -> clave HS256 local, solo para desarrollo, mientras SPEC-005 no esté lista.
@@ -25,10 +29,19 @@ public sealed class JwtVerifier
     private volatile int _llaves;
     private volatile bool _stale;
     private DateTimeOffset? _ultimaRevisionBuena;
+    private readonly string _tenantClaim;
+    private readonly string[] _credentialClaims;
+
+    /// <summary>Largo máximo de la credencial que se toma de un claim: va al registro de tráfico y a X-Fcc-Credential-Id.</summary>
+    public const int MaxCredencial = 128;
 
     public JwtVerifier(IConfiguration configuration, ILogger<JwtVerifier> logger)
     {
         _logger = logger;
+        _tenantClaim = string.IsNullOrWhiteSpace(configuration["Jwt:TenantClaim"]) ? "tenant_id" : configuration["Jwt:TenantClaim"]!.Trim();
+        var credenciales = (configuration["Jwt:CredentialClaims"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        _credentialClaims = credenciales.Length > 0 ? credenciales : ["client_id"];
         var issuer = configuration["Jwt:Issuer"];
         var audience = configuration["Jwt:Audience"];
         var authority = configuration["Jwt:Authority"];
@@ -165,10 +178,31 @@ public sealed class JwtVerifier
         if (!result.IsValid)
             return Verification.Fail(401, result.Exception is SecurityTokenExpiredException ? "token_expired" : "invalid_token");
 
-        if (!result.Claims.TryGetValue("tenant_id", out var t) || !Guid.TryParse(t?.ToString(), out var tenantId))
+        // Token sin el claim de la empresa (p. ej. el superadmin de FCC, que no lleva empresa_id): 401 missing_tenant.
+        if (!result.Claims.TryGetValue(_tenantClaim, out var t) || t is not string ts || !Guid.TryParse(ts, out var tenantId))
             return Verification.Fail(401, "missing_tenant");
 
-        var clientId = result.Claims.TryGetValue("client_id", out var c) ? c?.ToString() : null;
-        return new Verification(0, tenantId, $"jwt:{clientId ?? "sin-client-id"}");
+        return new Verification(0, tenantId, $"jwt:{Credencial(result.Claims) ?? "sin-client-id"}");
+    }
+
+    /// <summary>
+    /// El primer claim de Jwt:CredentialClaims con un valor usable: texto (o número) de 1 a 128 caracteres visibles ASCII.
+    /// Los vacíos, muy largos o con otros caracteres se saltan, porque el valor va a un encabezado y al registro de tráfico.
+    /// </summary>
+    private string? Credencial(IDictionary<string, object> claims)
+    {
+        foreach (var nombre in _credentialClaims)
+        {
+            if (!claims.TryGetValue(nombre, out var v)) continue;
+            var texto = v switch
+            {
+                string s => s,
+                int or long or decimal or double => Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture),
+                _ => null,
+            };
+            if (texto is { Length: > 0 and <= MaxCredencial } && texto.All(ch => ch is > ' ' and <= '~'))
+                return texto;
+        }
+        return null;
     }
 }

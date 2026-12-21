@@ -21,8 +21,11 @@ x-gateway: &gateway
     Meta__VerifyToken: ${META_VERIFY_TOKEN:?Falta META_VERIFY_TOKEN en .env}
     Edge__TrustedProxies: "172.16.0.0/12"   # red de Docker (nginx); en AWS, las subredes del ALB
     # JWT de la API (SPEC-008 RF-02). En local, clave HS256 de desarrollo; en AWS, Jwt__Authority de la identidad de FCC.
-    Jwt__Issuer: fcc-dev
-    Jwt__Audience: fcc-api
+    # Sin nada en el .env queda como siempre (lo que usa demo.ps1). Para probar con el token de FCC, ver db/locales/fcc-local.sql.
+    Jwt__Issuer: ${JWT_ISSUER:-fcc-dev}
+    Jwt__Audience: ${JWT_AUDIENCE:-fcc-api}
+    Jwt__TenantClaim: ${JWT_TENANT_CLAIM:-tenant_id}
+    Jwt__CredentialClaims: ${JWT_CREDENTIAL_CLAIMS:-client_id}
     Jwt__DevSigningKey: ${JWT_DEV_SIGNING_KEY:-}
     Logging__LogLevel__Default: Information
     Logging__LogLevel__Microsoft.AspNetCore: Warning

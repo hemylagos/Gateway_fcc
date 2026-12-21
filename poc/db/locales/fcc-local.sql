@@ -1,5 +1,17 @@
 -- SOLO LOCAL: pone FCC (corriendo en esta máquina, puerto 5180) detrás del gateway.
 -- /api y /hubs van sin credencial del gateway: FCC valida su propio token. No abrir el túnel con esto cargado.
+--
+-- Token de FCC en el gateway (CAMBIOS-GATEWAY-9, 3.5). Sirve solo para rutas con auth_mode = 'jwt'; las de abajo
+-- van en 'none' y no lo usan. No las pases a 'jwt': el inicio de sesión de FCC no lleva token, el superadmin no
+-- lleva empresa_id (daría 401 missing_tenant) y SignalR manda el token en la URL (access_token), no en Authorization.
+-- Si una ruta 'jwt' tiene que aceptar el token de FCC, en el .env (no en este archivo):
+--   JWT_ISSUER=fcc-api
+--   JWT_AUDIENCE=fcc-consola
+--   JWT_TENANT_CLAIM=empresa_id
+--   JWT_CREDENTIAL_CLAIMS=client_id,sub
+--   JWT_DEV_SIGNING_KEY=<Jwt:Clave de los user-secrets de FCC, copiada a mano; 32 bytes o más o el gateway no arranca>
+-- y docker compose up -d gateway-a gateway-b. Mientras estén así, demo.ps1 falla en la parte de JWT: quítalas
+-- para volver a correrla. Nunca escribas la llave de FCC en el repositorio.
 -- Para quitarlo: delete from edge.route where cluster_id = 'fcc'; delete from edge.cluster where cluster_id = 'fcc';
 --                delete from edge.outbound_connection where conexion = 'erp';
 begin;

@@ -2,9 +2,9 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) y `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. `dotnet test Fcc.Gateway.Poc.slnx`: **205 de 205** (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18), sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`) y `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19 volvió a pasar dos veces seguidas: **66 de 66**. `dotnet test Fcc.Gateway.Poc.slnx`: **220 de 220** (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19), sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -54,6 +54,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-16 | 2026-12-21 | `/readyz` revisa el JWKS (FCC-07) | ✅ (falta la identidad real de FCC) |
 | AV-17 | 2026-12-21 | OAuth2 (`oauth2_cc`) y HMAC hacia el ERP | ✅ (falta un ERP real con OAuth2) |
 | AV-18 | 2026-12-21 | nginx vuelve a resolver las IP de los gateways | ✅ |
+| AV-19 | 2026-12-21 | El JWT de FCC: `empresa_id` y `sub` (3.5) | ✅ (falta probar con un token real de FCC) |
 
 ---
 
@@ -526,8 +527,33 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - Las pruebas dejaron filas `401` en `edge.traffic_log` con rutas `/v1/diagnostico-*` y `/v1/diag-*`; se borran solas con la partición en 7 días.
 - **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-21). Desde ahora `docker compose restart lb` ya no hace falta después de `up -d --build`.
 
+## Tareas de `CAMBIOS-GATEWAY-9.md`
+
+### AV-19 · El JWT de FCC: `empresa_id` y `sub`
+- **Problema:** el token de FCC trae la empresa en el claim `empresa_id` (un GUID) y al agente en `sub`, sin `client_id`. El gateway leía fijos `tenant_id` y `client_id`: con el token de FCC daba `401 missing_tenant`, y aunque pasara, la credencial quedaba `jwt:sin-client-id` y el registro de tráfico no decía qué agente llamó. Era la tarea 3.5 de `CAMBIOS-GATEWAY-8.md`, que esperaba a FCC; la respuesta vino en `CAMBIOS-GATEWAY-9.md`.
+- **Corrección:**
+  - `Jwt:TenantClaim` (por defecto `tenant_id`): nombre del claim con la empresa. El valor tiene que ser texto con un GUID; si no, sigue siendo `401 missing_tenant`.
+  - `Jwt:CredentialClaims` (por defecto `client_id`): lista separada por comas; se usa el primer claim que tenga un valor usable. Para FCC, `client_id,sub`: la credencial queda `jwt:<id del agente>`.
+  - **No pedido, por seguridad:** como la credencial va al encabezado `X-Fcc-Credential-Id` y a `edge.traffic_log`, un claim vacío, de más de 128 caracteres o con caracteres que no son ASCII visibles (espacios, saltos de línea, tildes) se salta y se prueba el siguiente; si no queda ninguno, `jwt:sin-client-id`, como antes.
+  - `docker-compose.yml`: `Jwt__Issuer`, `Jwt__Audience`, `Jwt__TenantClaim` y `Jwt__CredentialClaims` se toman de `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_TENANT_CLAIM` y `JWT_CREDENTIAL_CLAIMS` del `.env`, con los valores de siempre por defecto (`fcc-dev`, `fcc-api`, `tenant_id`, `client_id`). Sin nada en el `.env` no cambia nada. Antes estaban fijos en el compose y no se podían cambiar desde el `.env`.
+  - `db/locales/fcc-local.sql` y `.env.example`: comentario con lo que hay que poner para FCC (`fcc-api`, `fcc-consola`, `empresa_id`, `client_id,sub` y la llave de FCC copiada a mano al `.env`). La llave no está en el repositorio.
+- **Hay que tener en cuenta:**
+  - **El token del superadmin de FCC no lleva `empresa_id`:** da `401 missing_tenant`. Está bien: el superadmin no usa la API de un negocio.
+  - **Las rutas de `fcc-local.sql` no lo usan:** `fcc-api` y `fcc-hubs` van con `auth_mode = 'none'` y FCC valida su propio token. No conviene pasarlas a `jwt`: el inicio de sesión no lleva token, el superadmin no lleva empresa y SignalR manda el token en la URL (`access_token`), que el gateway no lee. La configuración sirve para rutas `jwt`.
+  - **La configuración de FCC y la de la demo no van juntas:** con `JWT_ISSUER=fcc-api` y las demás, los tokens de `demo.ps1` (`fcc-dev`, `fcc-api`, `tenant_id`) dejan de valer y la demo falla en la parte de JWT.
+  - **La llave de FCC tiene que medir 32 bytes o más:** si es más corta, el gateway no arranca (`Jwt:DevSigningKey debe tener al menos 32 bytes`).
+- **Archivos:** `poc/src/Fcc.Gateway/Security/JwtVerifier.cs`, `poc/tests/Fcc.Gateway.Tests/JwtTests.cs`, `poc/docker-compose.yml`, `poc/.env.example`, `poc/db/locales/fcc-local.sql`.
+- **Verificación:**
+  - `JwtTests.cs`, 15 casos nuevos: con `empresa_id` pasa con esa empresa; con `TenantClaim=empresa_id`, un token con solo `tenant_id` y un `empresa_id` que no es GUID (3 valores) dan `missing_tenant`; sin configurar nada sigue leyendo `tenant_id` y `client_id`, y no toma `empresa_id` por su cuenta; con `client_id,sub`, sin `client_id` la credencial es el `sub` y con los dos gana `client_id` (también con espacios en la lista); el token de superadmin da `missing_tenant`; sin ninguno de los claims queda `jwt:sin-client-id`; un `client_id` vacío, con espacio, con salto de línea o con tildes se salta; 128 caracteres se aceptan y 129 no. `dotnet test`: **220 de 220**.
+  - **Pruebas que fallan si se quita lo que comprueban:** ignorar `TenantClaim`, 10; ignorar `CredentialClaims`, 6; recorrer la lista al revés, 2; no exigir GUID, 3; no revisar los caracteres, 3; sin límite de largo, 1; aceptar vacío, 1; otro valor por defecto, 2; no recortar espacios en la lista, 1; límite en 129, 1.
+  - `docker compose config` con `.env.example`: los tres gateways quedan con `fcc-dev`, `fcc-api`, `tenant_id` y `client_id`; con las cuatro variables de FCC agregadas, toman `fcc-api`, `fcc-consola`, `empresa_id` y `client_id,sub`.
+  - **Demo:** con la configuración por defecto pasó dos veces seguidas, 66 de 66 (2026-12-21).
+  - **Falta:** probar con un token real de FCC (opcional; no lo pide `CAMBIOS-GATEWAY-9.md`).
+- **Para producción, decisión pendiente de Rubén con FCC (no se programa):** FCC firma con HS256. Para validar esos tokens, el gateway tiene que tener la llave de FCC, y con ella podría fabricar tokens válidos de cualquier empresa. La propuesta es que FCC firme con RS256 o ES256 y publique su JWKS; el gateway usaría `Jwt__Authority` y solo tendría las llaves públicas. Eso ya está hecho y probado (FCC-07, AV-16).
+- **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 sin cambiar la configuración (2026-12-21).
+
 ## Pendientes que deja esta bitácora
-Según `CAMBIOS-GATEWAY-8.md`, parte 2. Al cerrar cada uno, se anota su entrada.
+Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
 | Pendiente | Cómo se cierra | Quién | Estado |
 |---|---|---|---|
@@ -537,7 +563,8 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2. Al cerrar cada uno, se anota su entrada.
 | CA-13: enmascarado | `Logging/Enmascarado.cs` con sus pruebas (3.3). S3 queda para la fase de AWS | Nosotros | ✅ hecho en AV-12 (S3, fase AWS) |
 | OpenTelemetry y *span link* (COR-06) | Exportación OTLP opcional, *span link* para el `traceparent` de afuera y Jaeger con el perfil `trazas` (3.4) | Nosotros | ✅ hecho en AV-14; la vista en Jaeger queda pendiente (opcional) |
 | FCC lee `X-Fcc-Tenant-Status` y acepta `/webhooks/meta` | Fuera de este repositorio | FCC | ➡ FCC |
-| Nombre del claim de la empresa en el JWT | `Jwt:TenantClaim`, con `empresa_id` para FCC (3.5). Antes, confirmar con FCC el formato de `empresa_id`: hoy el gateway exige un GUID | Nosotros, después de que FCC confirme | ⏸ esperando a FCC |
+| Nombre del claim de la empresa en el JWT | `Jwt:TenantClaim` con `empresa_id` y `Jwt:CredentialClaims` con `client_id,sub` para FCC (3.5). FCC confirmó que `empresa_id` es un GUID | Nosotros | ✅ hecho en AV-19 |
+| Firma de los tokens de FCC en producción | Que FCC firme con RS256 o ES256 y publique su JWKS, para que el gateway no tenga la llave de FCC (`Jwt__Authority`, ya hecho en AV-16) | Rubén, con FCC | ⏸ decisión pendiente de Rubén |
 | FCC-04: `fcc.*` alimenta `edge.*` | `docs/contrato-edge-fcc.md` con lo que FCC tiene que llenar (3.6). El código es de FCC | Nosotros (documento), FCC (código) | ✅ documento (AV-15); ➡ FCC el código y el rol `fcc_edge_admin` |
 | FCC-05: lista única de planes | Esperar los códigos de plan. Después son solo datos | Rubén | ⏸ esperando a Rubén |
 | FCC-06: `/api` y `/hubs` | Ya está en `fcc-local.sql` | — | ✅ |
@@ -551,7 +578,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2. Al cerrar cada uno, se anota su entrada.
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-19 · Título corto
+### AV-20 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.
