@@ -46,6 +46,9 @@ ActivitySource.AddActivityListener(new ActivityListener
     Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
 });
 
+// OpenTelemetry: solo si está OTEL_EXPORTER_OTLP_ENDPOINT (COR-06, CAMBIOS-GATEWAY-8 3.4).
+builder.Services.AddTrazas(builder.Configuration, role, replica);
+
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(20));
 
 // ---------- configuración desde PostgreSQL ----------
@@ -96,6 +99,7 @@ else
 
     // JWT de la API (SPEC-008 RF-02).
     builder.Services.AddSingleton<JwtVerifier>();
+    builder.Services.AddHostedService<JwksMonitor>();   // /readyz y /edge/status saben si hay llaves (FCC-07)
 }
 
 // ---------- registro ------------
@@ -104,18 +108,18 @@ builder.Services.AddHostedService<TrafficLogWriter>();
 
 var app = builder.Build();
 
+// Sin configuración (arrancó sin PostgreSQL): 503 no_config en todo menos salud y estado (CA-12).
+app.UseSinConfiguracion();
+
 if (!egress)
 {
+    app.UseTrazaExterna();       // el traceparent de afuera queda como span link (COR-06)
     app.UseForwardedHeaders();   // antes del límite por IP
     app.UseRateLimiter();
 }
 
-// Salud (SPEC-008 RF-08): Redis o PostgreSQL caídos no sacan a la réplica, porque ambos tienen degradación.
-// Sin límite por IP: si el balanceador recibe 429 aquí, sacaría de servicio a la réplica.
-app.MapGet("/healthz", () => Results.Ok(new { status = "alive" })).DisableRateLimiting();
-app.MapGet("/readyz", (EdgeState s) => s.Data.Version > 0
-    ? Results.Ok(new { status = "ready", version = s.Data.Version })
-    : Results.Json(new { status = "no_config" }, statusCode: 503)).DisableRateLimiting();
+// Salud (SPEC-008 RF-08): /healthz y /readyz.
+app.MapSalud();
 
 // Estado de la réplica para la prueba de concepto. En producción va solo por la red interna.
 app.MapGet("/edge/status", (EdgeState s, IServiceProvider sp) => Results.Ok(new
@@ -136,8 +140,14 @@ app.MapGet("/edge/status", (EdgeState s, IServiceProvider sp) => Results.Ok(new
     listenConnected = s.ListenConnected,
     rateLimitDegraded = s.RateLimitDegraded,
     logDropped = Interlocked.Read(ref s.LogDropped),
+    jwksKeys = sp.GetService<JwtVerifier>() is { UsaJwks: true } jv ? jv.LlavesJwks : (int?)null,
+    jwksStale = sp.GetService<JwtVerifier>() is { UsaJwks: true } jw ? jw.JwksStale : (bool?)null,
+    jwksLastOkUtc = sp.GetService<JwtVerifier>()?.UltimaRevisionBuena,
     lastReloadUtc = s.LastReloadUtc,
     lastReloadError = s.LastReloadError,
+    lastReload = s.LastReload is { } r
+        ? new { version = r.Version, at = r.At, durationMs = r.DurationMs, ok = r.Ok, excludedCount = r.ExcludedCount }
+        : null,
 }));
 
 if (egress)

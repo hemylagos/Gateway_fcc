@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,8 +32,20 @@ public sealed class EdgeConfigLoader(
 
     private string? _routeFingerprint;
 
-    private string ConnectionString => configuration.GetConnectionString("Edge")
-        ?? throw new InvalidOperationException("Falta ConnectionStrings:Edge");
+    private string ConnectionString => _connectionString ??= ConTiempoDeConexion(configuration.GetConnectionString("Edge")
+        ?? throw new InvalidOperationException("Falta ConnectionStrings:Edge"));
+    private string? _connectionString;
+
+    /// <summary>
+    /// Npgsql espera 15 s por defecto para conectar. Con 5 s, una réplica que arrancó sin PostgreSQL
+    /// carga la configuración en menos de 10 s cuando la base vuelve (CA-12). Si la cadena ya trae Timeout, se respeta.
+    /// </summary>
+    public static string ConTiempoDeConexion(string connectionString)
+    {
+        var original = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = connectionString };
+        if (new[] { "Timeout", "Connect Timeout", "Connection Timeout" }.Any(original.ContainsKey)) return connectionString;
+        return new NpgsqlConnectionStringBuilder(connectionString) { Timeout = 5 }.ConnectionString;
+    }
 
     private TimeSpan PollInterval => TimeSpan.FromSeconds(configuration.GetValue("Edge:PollSeconds", 30));
 
@@ -44,17 +57,20 @@ public sealed class EdgeConfigLoader(
 
         await foreach (var reason in _signals.Reader.ReadAllAsync(stoppingToken))
         {
+            var reloadTime = Stopwatch.StartNew();
             try
             {
                 await ReloadAsync(reason, stoppingToken);
+                state.RecordReload(ok: true, reloadTime.ElapsedMilliseconds);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 state.LastReloadError = ex.Message;
+                state.RecordReload(ok: false, reloadTime.ElapsedMilliseconds);
                 logger.LogError(ex, "Recarga fallida ({Reason}); se mantiene la última configuración buena v{Version}",
                     reason, state.Data.Version);
                 // Reintento pronto si todavía no hay nada cargado.
-                if (state.Data.Version == 0)
+                if (!state.Cargada)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
                     _signals.Writer.TryWrite("retry");
@@ -266,10 +282,21 @@ public sealed class EdgeConfigLoader(
             else outbound[EdgeData.OutboundKey(o.Tenant, o.Conexion)] = connection;
         }
 
-        foreach (var item in excluded)
-            logger.LogWarning("Excluido {Kind} '{Id}': {Error}", item.Kind, item.Id, item.Error);
+        AvisarExcluidos(logger, state.Excluded, excluded);
 
         // ---------- publicar ----------
+        // Primero los datos y los excluidos, después las rutas: cuando una ruta nueva ya atiende, /edge/status ya
+        // muestra la configuración con la que se publicó (antes, la demo podía ver la ruta nueva con excluded vacío).
+        state.Swap(new EdgeData(
+            version,
+            tenants.ToFrozenDictionary(),
+            bindings.ToFrozenDictionary(),
+            connections.ToFrozenDictionary(),
+            apiKeys.ToFrozenDictionary(),
+            limits.ToFrozenDictionary(),
+            outbound.ToFrozenDictionary(),
+            serviceKeys.ToFrozenDictionary()), excluded, marcarCargada: false);
+
         var fingerprint = Fingerprint(routes, clusters);
         var routesChanged = fingerprint != _routeFingerprint;
         if (routesChanged)
@@ -280,20 +307,33 @@ public sealed class EdgeConfigLoader(
             state.RouteCount = routes.Count;
             state.ClusterCount = clusters.Count;
         }
-
-        state.Swap(new EdgeData(
-            version,
-            tenants.ToFrozenDictionary(),
-            bindings.ToFrozenDictionary(),
-            connections.ToFrozenDictionary(),
-            apiKeys.ToFrozenDictionary(),
-            limits.ToFrozenDictionary(),
-            outbound.ToFrozenDictionary(),
-            serviceKeys.ToFrozenDictionary()), excluded);
+        state.MarcarCargada();   // después de las rutas: en el primer arranque no se atiende sin ellas
 
         logger.LogInformation(
             "Configuración v{Version} aplicada ({Reason}): {Tenants} tenants, {Routes} rutas, {Excluded} excluidos, rutas {RouteState}",
             version, reason, tenants.Count, routes.Count, excluded.Count, routesChanged ? "republicadas" : "sin cambios");
+    }
+
+    /// <summary>
+    /// CA-18: un aviso Warning por cada elemento que queda excluido y antes no lo estaba (o lo estaba por otro motivo).
+    /// Si sigue excluido en la recarga siguiente no se repite, así una alarma sobre estos avisos (CloudWatch en AWS)
+    /// salta una vez por problema. Cuando un elemento deja de estar excluido se escribe un aviso Information.
+    /// Devuelve cuántos avisos Warning escribió.
+    /// </summary>
+    public static int AvisarExcluidos(ILogger logger, IReadOnlyList<ExcludedItem> anteriores, IReadOnlyList<ExcludedItem> actuales)
+    {
+        var antes = anteriores.ToHashSet();
+        var nuevos = 0;
+        foreach (var item in actuales.Where(i => !antes.Contains(i)))
+        {
+            logger.LogWarning("Excluido {Kind}/{Id}: {Error}", item.Kind, item.Id, item.Error);
+            nuevos++;
+        }
+
+        var ahora = actuales.Select(i => (i.Kind, i.Id)).ToHashSet();
+        foreach (var item in anteriores.Where(i => !ahora.Contains((i.Kind, i.Id))))
+            logger.LogInformation("Ya no está excluido {Kind}/{Id}", item.Kind, item.Id);
+        return nuevos;
     }
 
     private static string Fingerprint(IEnumerable<RouteConfig> routes, IEnumerable<ClusterConfig> clusters)

@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Fcc.Gateway.Edge;
 using Fcc.Gateway.Logging;
+using Fcc.Gateway.Pipeline;
 using Fcc.Gateway.Salida;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -14,14 +16,16 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace Fcc.Gateway.Tests;
 
 /// <summary>Salida hacia el ERP (CAMBIOS-GATEWAY-6): FCC → gateway-out → ERP falso en memoria.</summary>
-public class SalidaTests
+public partial class SalidaTests
 {
     private const string ServiceKey = "clave-de-servicio-de-prueba";
     private const string ErpSecret = "secreto-del-erp-de-prueba";
+    private const string ClientSecret = "secreto-del-cliente-oauth";
     private static readonly Guid A = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid Suspendido = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
@@ -169,6 +173,9 @@ public class SalidaTests
     [InlineData("/salida/erp/api/..%5cadmin")]
     [InlineData("/salida/erp/api/..\\admin")]
     [InlineData("/salida/erp/api/%2e/admin")]
+    [InlineData("/salida/erp/api/..;/admin")]
+    [InlineData("/salida/erp/api/..%3B/admin")]
+    [InlineData("/salida/erp/api/.;x=1/admin")]
     [InlineData("/salida/erp/api/a%00b")]
     [InlineData("/salida/otra/api/x")]               // RawTarget no coincide con la conexión ruteada
     [InlineData("http://erp/salida/erp/api/x")]      // forma absoluta
@@ -493,13 +500,74 @@ public class SalidaTests
     private static string? Header(HttpResponseMessage r, string name) =>
         r.Headers.TryGetValues(name, out var v) || r.Content.Headers.TryGetValues(name, out v) ? string.Join(",", v) : null;
 
+    [Fact]
+    public async Task Con_OpenTelemetry_la_traza_de_salida_lleva_los_atributos_fcc_y_nunca_la_consulta()
+    {
+        var spans = new ConcurrentQueue<Activity>();
+        await using var e = await Escenario.CrearAsync(
+            c => c[Trazas.VariableEndpoint] = "http://127.0.0.1:9",   // nadie escucha: la exportación falla en silencio
+            (s, cfg) => s.AddTrazas(cfg, "egress", "prueba", t => t.AddProcessor(new CapturaDeSpans(spans))));
+        const string fcc = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+
+        var r = await e.LlamarAsync(HttpMethod.Get, "/salida/erp/api/clientes/0801199012345?documento=0801199012345&token=abc",
+            h => h.Add("traceparent", fcc));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+
+        // El span del servidor se cierra después de responder.
+        // Solo los de esta traza: el listener es de todo el proceso y otras pruebas corren en paralelo.
+        var limite = DateTime.UtcNow.AddSeconds(5);
+        List<Activity> nuestros() => spans.Where(s => s.TraceId.ToString() == "0123456789abcdef0123456789abcdef").ToList();
+        while (!nuestros().Any(s => s.Kind == ActivityKind.Server) && DateTime.UtcNow < limite) await Task.Delay(50);
+        var propios = nuestros();
+        var servidor = Assert.Single(propios, s => s.Kind == ActivityKind.Server);
+        Assert.Equal("0123456789abcdef0123456789abcdef", servidor.TraceId.ToString());   // la salida continúa la traza de FCC
+        Assert.Equal(A.ToString(), servidor.GetTagItem("fcc.tenant_id"));
+        Assert.Equal("erp", servidor.GetTagItem("fcc.route_id"));
+        Assert.Equal("out", servidor.GetTagItem("fcc.direction"));
+
+        var cliente = Assert.Single(propios, s => s.Kind == ActivityKind.Client);
+        Assert.Equal(servidor.TraceId, cliente.TraceId);
+        Assert.Matches(@"^http://127\.0\.0\.1:\d+$", (string?)cliente.GetTagItem("url.full"));   // solo el host del ERP
+        Assert.Equal("/salida/erp", servidor.GetTagItem("url.path"));
+
+        foreach (var span in propios)
+        {
+            Assert.DoesNotContain("?", span.DisplayName);
+            foreach (var (clave, valor) in span.TagObjects)
+            {
+                var texto = valor?.ToString() ?? "";
+                // Tampoco la ruta: el documento va en /api/clientes/0801199012345 (como en el registro, AV-09).
+                Assert.False(texto.Contains('?') || texto.Contains("documento") || texto.Contains("abc")
+                    || texto.Contains("0801199012345") || texto.Contains("/api/clientes"), $"{clave} = {texto}");
+                Assert.False(clave.StartsWith("http.request.header.") || clave == "url.query", clave);
+            }
+        }
+
+        // El ERP recibe una traza nueva, aunque OpenTelemetry esté activo.
+        var erp = Assert.Single(e.Recibidas);
+        Assert.DoesNotContain("0123456789abcdef0123456789abcdef", erp.Headers.GetValueOrDefault("traceparent") ?? "");
+    }
+
+    private sealed class CapturaDeSpans(ConcurrentQueue<Activity> spans) : OpenTelemetry.BaseProcessor<Activity>
+    {
+        public override void OnEnd(Activity data) => spans.Enqueue(data);
+    }
+
     private sealed record Recibida(string Method, string Path, string Query, string RawTarget,
         Dictionary<string, string> Headers, string Body);
 
     private sealed class Escenario : IAsyncDisposable
     {
         private WebApplication _erp = null!;
+        private WebApplication _servidorTokens = null!;
         private WebApplication _gateway = null!;
+        private int _pedidosDeToken;
+
+        /// <summary>Lo que recibió el servidor de tokens: Authorization y el formulario.</summary>
+        public ConcurrentQueue<(string Authorization, string Formulario)> PedidosDeToken { get; } = new();
+        /// <summary>Por defecto: access_token tok-1, tok-2... con expires_in 3600.</summary>
+        public Func<HttpContext, int, Task> ResponderToken { get; set; } = (ctx, n) =>
+            ctx.Response.WriteAsJsonAsync(new { access_token = $"tok-{n + 1}", token_type = "Bearer", expires_in = 3600 });
         private HttpClient _fcc = null!;
         private int _llamadas;
         private int _conexiones;
@@ -509,7 +577,8 @@ public class SalidaTests
         public Func<HttpContext, int, Task> Responder { get; set; } = (ctx, _) => ctx.Response.WriteAsync("ok");
         public TrafficLog Log { get; private set; } = null!;
 
-        public static async Task<Escenario> CrearAsync(Action<Dictionary<string, string?>>? config = null)
+        public static async Task<Escenario> CrearAsync(Action<Dictionary<string, string?>>? config = null,
+            Action<IServiceCollection, IConfiguration>? servicios = null)
         {
             var e = new Escenario();
 
@@ -534,6 +603,20 @@ public class SalidaTests
             await e._erp.StartAsync();
             var erpPort = new Uri(e._erp.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First()).Port;
 
+            // Servidor de tokens OAuth2 falso (oauth2_cc).
+            var st = WebApplication.CreateBuilder();
+            st.Logging.ClearProviders();
+            e._servidorTokens = st.Build();
+            e._servidorTokens.Urls.Add("http://127.0.0.1:0");
+            e._servidorTokens.MapPost("/oauth/token", async ctx =>
+            {
+                using var reader = new StreamReader(ctx.Request.Body);
+                e.PedidosDeToken.Enqueue((ctx.Request.Headers.Authorization.ToString(), await reader.ReadToEndAsync()));
+                await e.ResponderToken(ctx, Interlocked.Increment(ref e._pedidosDeToken) - 1);
+            });
+            await e._servidorTokens.StartAsync();
+            var tokenPort = new Uri(e._servidorTokens.Urls.First()).Port;
+
             // Gateway con el rol de salida.
             var settings = new Dictionary<string, string?>
             {
@@ -547,17 +630,19 @@ public class SalidaTests
             gw.Logging.ClearProviders();
             gw.Configuration.AddInMemoryCollection(settings);
             var state = new EdgeState { Replica = "prueba" };
-            state.Swap(Datos(erpPort), []);
+            state.Swap(Datos(erpPort, tokenPort), []);
             gw.Services.AddSingleton(state);
             gw.Services.AddSingleton<TrafficLog>();
             gw.Services.AddSalida(gw.Configuration);
+            servicios?.Invoke(gw.Services, gw.Configuration);
             e._gateway = gw.Build();
             e._gateway.Urls.Add("http://127.0.0.1:0");
             e._gateway.MapSalida();
             await e._gateway.StartAsync();
             e.Log = e._gateway.Services.GetRequiredService<TrafficLog>();
             // FCC tampoco sigue redirecciones: así la prueba ve lo que devolvió el gateway.
-            e._fcc = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(e._gateway.Urls.First()), Timeout = TimeSpan.FromSeconds(20) };
+            // Sin propagar su propia traza: el traceparent de FCC es el que pone cada prueba.
+            e._fcc = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, ActivityHeadersPropagator = DistributedContextPropagator.CreateNoOutputPropagator() }) { BaseAddress = new Uri(e._gateway.Urls.First()), Timeout = TimeSpan.FromSeconds(20) };
             return e;
         }
 
@@ -573,12 +658,18 @@ public class SalidaTests
             return _fcc.SendAsync(req);
         }
 
-        private static EdgeData Datos(int erpPort)
+        private static EdgeData Datos(int erpPort, int tokenPort)
         {
             var erp = $"http://127.0.0.1:{erpPort}";
+            var tokenUrl = $"http://127.0.0.1:{tokenPort}/oauth/token";
             OutboundConnection C(string nombre, string url, string[] hosts, bool prueba, string estrategia = "api_key",
                 string? secreto = ErpSecret, int timeout = 5000, Dictionary<string, int>? contratos = null) =>
                 new(A, nombre, new Uri(url), estrategia, "X-Api-Key", secreto, hosts, timeout, contratos ?? [], prueba);
+            OutboundConnection O(string nombre, string url, string token, string[] hosts, bool prueba, bool enFormulario = false) =>
+                C(nombre, url, hosts, prueba, "oauth2_cc", ClientSecret) with
+                {
+                    OAuth2 = new OAuth2Settings(new Uri(token), "cliente-fcc", "erp.read", enFormulario),
+                };
 
             var conexiones = new[]
             {
@@ -593,6 +684,16 @@ public class SalidaTests
                 C("sin-https", "http://erp.ejemplo.com", ["erp.ejemplo.com"], false),
                 C("por-dns", $"https://localhost:{erpPort}", ["localhost"], false),
                 C("apagado", "http://127.0.0.1:9", ["127.0.0.1"], true),
+                O("con-oauth", erp, tokenUrl, ["127.0.0.1"], true),
+                O("oauth-post", erp, tokenUrl, ["127.0.0.1"], true, enFormulario: true),
+                O("oauth-interna", "https://erp.ejemplo.com", $"https://127.0.0.1:{tokenPort}/oauth/token",
+                    ["erp.ejemplo.com", "127.0.0.1"], false),
+                O("oauth-otro-host", erp, "http://tokens.ejemplo.com/oauth/token", ["127.0.0.1"], true),
+                O("oauth-caido", erp, "http://127.0.0.1:9/oauth/token", ["127.0.0.1"], true),
+                C("con-hmac", erp, ["127.0.0.1"], true, "hmac") with
+                {
+                    AuthHeader = "X-Signature", Hmac = new HmacSettings("X-Signature", "X-Timestamp", "sha256="),
+                },
             };
 
             return new EdgeData(1,
@@ -620,6 +721,7 @@ public class SalidaTests
             _fcc.Dispose();
             await _gateway.DisposeAsync();
             await _erp.DisposeAsync();
+            await _servidorTokens.DisposeAsync();
         }
     }
 

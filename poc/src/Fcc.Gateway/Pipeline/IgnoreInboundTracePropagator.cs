@@ -5,7 +5,7 @@ namespace Fcc.Gateway.Pipeline;
 /// <summary>
 /// Ignora el traceparent que llega de afuera: cada llamada inicia su propia traza (ADR-021 D8).
 /// Hacia los servicios de atrás sí se propaga, con la traza del gateway.
-/// Pendiente: guardar la traza externa como span link, que va con OpenTelemetry (SPEC-008 RF-06).
+/// La traza externa queda como span link: Trazas.UseTrazaExterna (COR-06, SPEC-008 RF-06).
 /// </summary>
 public sealed class IgnoreInboundTracePropagator : DistributedContextPropagator
 {

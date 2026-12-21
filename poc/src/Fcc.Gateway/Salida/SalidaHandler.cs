@@ -46,7 +46,8 @@ public sealed class SalidaHandler(
     SalidaOptions options,
     CircuitBreakers circuits,
     Bulkheads bulkheads,
-    SalidaClients clients)
+    SalidaClients clients,
+    OAuth2Tokens tokens)
 {
     // Lo que FCC manda y no debe llegar al ERP. Los X-Fcc-* se quitan aparte.
     private static readonly HashSet<string> DroppedRequestHeaders = new(StringComparer.OrdinalIgnoreCase)
@@ -165,6 +166,11 @@ public sealed class SalidaHandler(
         }
         finally
         {
+            // Atributos de la traza (COR-06): la conexión hace de route_id, como en el registro.
+            Activity.Current?.SetTag("fcc.tenant_id", tenantId?.ToString())
+                .SetTag("fcc.route_id", conexion.Length > 0 ? conexion : null)
+                .SetTag("fcc.direction", "out");
+
             // 11. Registro: solo /salida/{conexion}, sin la ruta ni la parte ?...: el mapa del negocio puede poner
             //     el documento de una persona en cualquiera de las dos. El contrato dice qué se pidió.
             log.Write(new TrafficEntry(
@@ -187,16 +193,62 @@ public sealed class SalidaHandler(
         // 5. Traza propia hacia el ERP: no recibe la de FCC. La misma en todos los intentos.
         var erpTraceparent = $"00-{ActivityTraceId.CreateRandom()}-{ActivitySpanId.CreateRandom()}-01";
 
+        // 6b. oauth2_cc: la URL del token pasa por la misma revisión que el destino (HTTPS, allowed_hosts, IP),
+        //     y al conectar por la misma revisión SSRF. Si no, pedir el token sería otra forma de llegar a la red interna.
+        async Task<string?> TokenAsync(string? rechazado)
+        {
+            try
+            {
+                return await tokens.ObtenerAsync(connection, client, rechazado, ctx.RequestAborted);
+            }
+            catch (TokenUnavailableException)
+            {
+                await fail(502, "token_unavailable");
+            }
+            catch (Exception ex) when (IsBlocked(ex))
+            {
+                await fail(403, "destination_blocked");
+            }
+            catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+            {
+            }
+            return null;
+        }
+
+        string? token = null;
+        var tokenRenovado = false;
+        if (connection.OAuth2 is not null)
+        {
+            if (!DestinoPermitido(connection, connection.OAuth2.TokenUrl))
+            {
+                await fail(403, "destination_blocked");
+                return CallOutcome.Neutral;
+            }
+            token = await TokenAsync(null);
+            if (token is null) return CallOutcome.Neutral;      // el servidor de tokens no es el ERP
+        }
+
         for (var attempt = 0; ; attempt++)
         {
             using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
             attemptCts.CancelAfter(timeoutMs);
-            using var request = BuildRequest(ctx, connection, target, body, erpTraceparent);
+            using var request = BuildRequest(ctx, connection, target, body, erpTraceparent, token);
             string? failure;
             try
             {
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
                 var status = (int)response.StatusCode;
+
+                // Un 401 con oauth2_cc: el token venció o lo revocaron. Uno nuevo y un solo reintento, aunque la llamada
+                // no se pueda repetir: con 401 el ERP no hizo nada. No cuenta como reintento.
+                if (status == 401 && connection.OAuth2 is not null && !tokenRenovado)
+                {
+                    tokenRenovado = true;
+                    token = await TokenAsync(token);
+                    if (token is null) return CallOutcome.Neutral;
+                    attempt--;
+                    continue;
+                }
                 var unavailable = status is 502 or 503 or 504;
                 if (unavailable && retriable && attempt < options.MaxRetries)
                 {
@@ -262,19 +314,23 @@ public sealed class SalidaHandler(
             || !(target.AbsolutePath + "/").StartsWith(basePath + "/", StringComparison.Ordinal))
             return null;
 
-        // Solo HTTPS, salvo un sistema de prueba de FCC.
-        if (target.Scheme != Uri.UriSchemeHttps && !(c.EsSistemaPrueba && target.Scheme == Uri.UriSchemeHttp))
-            return null;
+        return DestinoPermitido(c, target) ? target : null;
+    }
 
-        // El host tiene que estar en la lista de la conexión.
-        if (!c.AllowedHosts.Contains(target.IdnHost, StringComparer.OrdinalIgnoreCase))
-            return null;
-
-        // Una IP escrita en la URL se revisa ya, sin esperar a conectar.
-        if (System.Net.IPAddress.TryParse(target.IdnHost.Trim('[', ']'), out var ip) && SsrfGuard.IsBlocked(ip, c.EsSistemaPrueba))
-            return null;
-
-        return target;
+    /// <summary>
+    /// Lo que se revisa antes de conectar, para el destino y para la URL del token de oauth2_cc:
+    /// HTTPS (HTTP solo en un sistema de prueba), host en allowed_hosts y que una IP escrita no sea interna.
+    /// La IP a la que resuelve un nombre se revisa al conectar (SsrfGuard).
+    /// </summary>
+    public static bool DestinoPermitido(OutboundConnection c, Uri destino)
+    {
+        if (destino.Scheme != Uri.UriSchemeHttps && !(c.EsSistemaPrueba && destino.Scheme == Uri.UriSchemeHttp))
+            return false;
+        if (!c.AllowedHosts.Contains(destino.IdnHost, StringComparer.OrdinalIgnoreCase))
+            return false;
+        if (System.Net.IPAddress.TryParse(destino.IdnHost.Trim('[', ']'), out var ip) && SsrfGuard.IsBlocked(ip, c.EsSistemaPrueba))
+            return false;
+        return true;
     }
 
     /// <summary>
@@ -302,7 +358,7 @@ public sealed class SalidaHandler(
         {
             var valor = Uri.UnescapeDataString(segmentos[i]);
             if (valor.Any(char.IsControl)) return null;
-            if (valor.Split('/', '\\').Any(p => p is "." or "..")) return null;
+            if (valor.Split('/', '\\').Any(p => p.Split(';')[0] is "." or "..")) return null;   // ..;x es .. en Tomcat y Jetty
             segmentos[i] = EscaparSegmento(valor);
         }
         return "/" + string.Join('/', segmentos);
@@ -326,7 +382,8 @@ public sealed class SalidaHandler(
         return sb.ToString();
     }
 
-    private static HttpRequestMessage BuildRequest(HttpContext ctx, OutboundConnection c, Uri target, byte[] body, string traceparent)
+    private static HttpRequestMessage BuildRequest(HttpContext ctx, OutboundConnection c, Uri target, byte[] body, string traceparent,
+        string? token)
     {
         var request = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), target);
         if (body.Length > 0 || HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method)
@@ -336,7 +393,8 @@ public sealed class SalidaHandler(
         foreach (var (name, value) in ctx.Request.Headers)
         {
             if (DroppedRequestHeaders.Contains(name) || name.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase)
-                || (c.AuthStrategy == "api_key" && name.Equals(c.AuthHeader, StringComparison.OrdinalIgnoreCase)))
+                || (c.AuthStrategy is "api_key" or "hmac" && name.Equals(c.AuthHeader, StringComparison.OrdinalIgnoreCase))
+                || (c.Hmac is not null && name.Equals(c.Hmac.TimestampHeader, StringComparison.OrdinalIgnoreCase)))
                 continue;
             if (!request.Headers.TryAddWithoutValidation(name, (IEnumerable<string?>)value))
                 request.Content?.Headers.TryAddWithoutValidation(name, (IEnumerable<string?>)value);
@@ -354,6 +412,14 @@ public sealed class SalidaHandler(
             case "basic":
                 request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
                     Convert.ToBase64String(Encoding.UTF8.GetBytes(c.Secret ?? "")));
+                break;
+            case "oauth2_cc":
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                break;
+            case "hmac":
+                var (firma, timestamp) = FirmaHmac(c.Secret ?? "", body, DateTimeOffset.UtcNow);
+                request.Headers.TryAddWithoutValidation(c.Hmac!.Header, c.Hmac.Prefix + firma);
+                request.Headers.TryAddWithoutValidation(c.Hmac.TimestampHeader, timestamp);
                 break;
         }
 
@@ -416,6 +482,17 @@ public sealed class SalidaHandler(
         for (var e = ex; e is not null; e = e.InnerException)
             if (e is DestinationBlockedException) return true;
         return false;
+    }
+
+    /// <summary>
+    /// hex(HMAC-SHA256(secreto, timestamp + "." + cuerpo)), con el timestamp en segundos Unix. Es el formato que la
+    /// entrada acepta en /hooks con timestampHeader, así un ERP puede usar el mismo código para firmar y verificar.
+    /// </summary>
+    public static (string Firma, string Timestamp) FirmaHmac(string secreto, byte[] cuerpo, DateTimeOffset ahora)
+    {
+        var timestamp = ahora.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var firmado = Encoding.UTF8.GetBytes(timestamp + ".").Concat(cuerpo).ToArray();
+        return (Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secreto), firmado)), timestamp);
     }
 
     public static string Sha256Hex(string value) =>

@@ -29,7 +29,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 | Ruta nueva activa en las 2 réplicas, con una ruta inválida en el mismo cambio | 714 ms; la inválida excluida y reportada |
 | Webhooks con una réplica apagada | 20 de 20 entregados |
 
-**Actualización 2026-12-19 (salida hacia el ERP):** el mismo binario corre con `Edge__Role=egress` como `gateway-out`, en `127.0.0.1:8083`. FCC llama a `/salida/{conexion}{ruta}` con su clave de servicio, y el gateway pone el destino y la credencial del ERP de ese negocio. La demo agrega una sección con el backend echo como ERP, y las pruebas automáticas cubren el contrato completo (`SalidaTests.cs`). Detalle en la entrada AV-08 de la [bitácora](../docs/bitacora-correcciones.md). Con la revisión `CAMBIOS-GATEWAY-7.md` (AV-09), la ruta hacia el ERP se decodifica una sola vez y rechaza `..` escondido (`..%2F`, `..%5C`), y el registro guarda solo `/salida/{conexion}`. La demo tiene **60 verificaciones** y `dotnet test`, **108 pruebas**.
+**Actualización 2026-12-19 (salida hacia el ERP):** el mismo binario corre con `Edge__Role=egress` como `gateway-out`, en `127.0.0.1:8083`. FCC llama a `/salida/{conexion}{ruta}` con su clave de servicio, y el gateway pone el destino y la credencial del ERP de ese negocio. La demo agrega una sección con el backend echo como ERP, y las pruebas automáticas cubren el contrato completo (`SalidaTests.cs`). Detalle en la entrada AV-08 de la [bitácora](../docs/bitacora-correcciones.md). Con la revisión `CAMBIOS-GATEWAY-7.md` (AV-09), la ruta hacia el ERP se decodifica una sola vez y rechaza `..` escondido (`..%2F`, `..%5C` y, desde AV-10, `..;`), y el registro guarda solo `/salida/{conexion}`. 
+
+**Actualización 2026-12-21 (`CAMBIOS-GATEWAY-8.md`):** la salida también rechaza `..;` (AV-10). `/edge/status` muestra `lastReload` (versión, hora, duración, si salió bien y cuántos elementos quedaron excluidos), y cada elemento excluido nuevo deja **un** aviso en el registro, que no se repite mientras siga igual (CA-18, AV-11). Además: una réplica que arranca sin PostgreSQL responde `503 no_config` hasta que la base vuelve, sin caché en disco (CA-12, AV-13); la función de enmascarado está lista para S3 (CA-13, AV-12); y con `OTEL_EXPORTER_OTLP_ENDPOINT` el gateway exporta sus trazas por OpenTelemetry, con la traza de afuera como *span link* (COR-06, AV-14). Para verlas: `docker compose --profile trazas up -d` y http://localhost:16686. Con `Jwt:Authority`, `/readyz` da `503 jwks_unavailable` mientras no haya llaves de la identidad de FCC, y `/edge/status` muestra `jwksStale` si la identidad se cae después (FCC-07, AV-16). Lo que FCC tiene que llenar en `edge.*` está en [contrato-edge-fcc.md](../docs/contrato-edge-fcc.md) (FCC-04, AV-15). La salida además habla OAuth2 (`oauth2_cc`, con el token en memoria y la URL del token bajo la misma revisión SSRF) y firma con HMAC (`hmac`), con la migración `004` (AV-17). La demo tiene **66 verificaciones** y `dotnet test`, **205 pruebas**.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -53,6 +55,8 @@ Luego levanta todo y corre la demo:
 docker compose up -d --build
 .\demo.ps1
 ```
+
+`lb` (nginx) vuelve a preguntar la IP de cada gateway cada 5 s (`resolve` en `nginx.conf`, AV-18): después de reconstruir o reiniciar un gateway ya no hace falta `docker compose restart lb`. Tarda unos segundos en seguir el cambio.
 
 Pruebas automáticas del código (no necesitan Docker; deben terminar con `Con error: 0`):
 
@@ -106,6 +110,12 @@ Get-Content db\migraciones\002-traffic-log.sql -Raw | docker compose exec -T pos
 Get-Content db\migraciones\003-salida.sql -Raw | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d fcc
 ```
 
+**Base creada antes del 2026-12-21.** Permite las estrategias `oauth2_cc` y `hmac` en la salida (AV-17). Se puede correr más de una vez:
+
+```powershell
+Get-Content db\migraciones\004-salida-oauth2-hmac.sql -Raw | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d fcc
+```
+
 Ver el tráfico: cada llamada queda en `edge.traffic_log` (por partición diaria, se guardan 7 días). Con las pruebas manuales cargadas, `Ver-Trafico` muestra las últimas. El registro de la aplicación (errores, avisos) sigue en la consola:
 
 ```powershell
@@ -136,7 +146,7 @@ src/Fcc.Gateway/
 src/Fcc.EchoBackend/                hace de ingesta, de API y de ERP en la demo: devuelve lo que recibió (de la credencial, solo su hash)
 db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
 db/init.sh                          pasa los secretos del .env a init.sql al crear la base
-db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida)
+db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida; 004: oauth2_cc y hmac)
 db/salida-demo.sql                  clave de servicio de FCC (hash) y conexión erp-echo de la demo; lo corre init.sh
 db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180) y la conexión erp al simulador de ERP (5182)
 tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)
@@ -149,11 +159,10 @@ probar.ps1                          pruebas manuales, una por una
 
 - JWT contra la identidad real de FCC (SPEC-005): la validación ya está (`Jwt__Authority`), pero en local se prueba con una clave HS256 de desarrollo.
 - Inbox durable, idempotencia por `wamid` y debounce (SPEC-009): el backend de prueba solo responde.
-- Registro a SQS + S3 con enmascarado: aquí se escribe directo a la tabla particionada `edge.traffic_log` (decisión temporal, sin SQS ni cuerpos).
-- OpenTelemetry con exportador y *span link* de la traza externa.
+- Registro a SQS + S3 (la función de enmascarado ya está, `Logging/Enmascarado.cs`): aquí se escribe directo a la tabla particionada `edge.traffic_log` (decisión temporal, sin SQS ni cuerpos).
+- Ver las trazas en un sistema de AWS (X-Ray o CloudWatch): en local se ven en Jaeger.
 - Secretos en AWS Secrets Manager: aquí están en `edge.dev_secret`.
-- Salida: OAuth2, HMAC y mTLS hacia el ERP; el circuit breaker y el límite por negocio son de cada réplica, en memoria.
-- Caché de configuración en disco para arrancar con PostgreSQL caído (CA-12, pendiente de decisión).
+- Salida: mTLS hacia el ERP (OAuth2 y HMAC ya están, AV-17), y probar OAuth2 contra un ERP real; el circuit breaker y el límite por negocio son de cada réplica, en memoria.
 - Limpieza del diccionario local de límites degradados (crece mientras Redis está caído).
 - Pruebas de carga y percentiles (RNF-01, RNF-02).
 

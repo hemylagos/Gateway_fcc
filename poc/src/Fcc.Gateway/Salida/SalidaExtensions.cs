@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Fcc.Gateway.Edge;
@@ -13,6 +14,8 @@ public static partial class SalidaExtensions
         services.AddSingleton(new CircuitBreakers(options.CircuitFailures, TimeSpan.FromSeconds(options.CircuitBreakSeconds)));
         services.AddSingleton(new Bulkheads(options.MaxConcurrentPerTenant));
         services.AddSingleton<SalidaClients>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<OAuth2Tokens>();
         services.AddSingleton<SalidaHandler>();
         return services;
     }
@@ -26,6 +29,19 @@ public static partial class SalidaExtensions
 
     [GeneratedRegex("^[A-Za-z0-9-]{1,64}$")]
     private static partial Regex HeaderName();
+
+    // Encabezados que la credencial no puede pisar: los de FCC, los de la conexión HTTP y la traza.
+    private static readonly HashSet<string> EncabezadosReservados = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Host", "Content-Length", "Content-Type", "Transfer-Encoding", "Connection", "Upgrade", "Cookie",
+        "traceparent", "tracestate", "baggage",
+    };
+
+    private static bool EncabezadoPermitido(string? nombre) =>
+        nombre is not null && HeaderName().IsMatch(nombre) && !EncabezadosReservados.Contains(nombre)
+        && !nombre.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly string[] Estrategias = ["api_key", "bearer", "basic", "none", "oauth2_cc", "hmac"];
 
     /// <summary>
     /// Arma una conexión de salida a partir de su fila, o devuelve el error por el que se excluye (ADR-021 D5).
@@ -43,6 +59,8 @@ public static partial class SalidaExtensions
             return (null, "base_url no puede llevar usuario, ?consulta ni #fragmento");
         if (allowedHosts.Length == 0)
             return (null, "allowed_hosts está vacío");
+        if (!Estrategias.Contains(strategy))
+            return (null, $"auth_strategy '{strategy}' no existe");
 
         OutboundAuthSettings settings;
         Dictionary<string, int> contractTimeouts;
@@ -66,13 +84,43 @@ public static partial class SalidaExtensions
                 return (null, $"falta el secreto '{secretRef}'");
             if (strategy == "basic" && !secret.Contains(':'))
                 return (null, "el secreto de basic va como usuario:clave");
-            if (strategy == "api_key" && (!HeaderName().IsMatch(settings.Header)
-                || settings.Header.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase)))
-                return (null, $"auth_settings.header '{settings.Header}' no es un nombre de encabezado permitido");
         }
 
-        return (new OutboundConnection(tenantId, conexion, uri, strategy, settings.Header, secret,
+        var header = settings.Header ?? (strategy == "hmac" ? "X-Signature" : "X-Api-Key");
+        if (strategy is "api_key" or "hmac" && !EncabezadoPermitido(header))
+            return (null, $"auth_settings.header '{header}' no es un nombre de encabezado permitido");
+
+        OAuth2Settings? oauth2 = null;
+        if (strategy == "oauth2_cc")
+        {
+            // La URL del token pasa por la misma revisión que base_url en cada llamada (HTTPS, allowed_hosts, IP).
+            if (!Uri.TryCreate(settings.TokenUrl, UriKind.Absolute, out var tokenUrl)
+                || (tokenUrl.Scheme != Uri.UriSchemeHttp && tokenUrl.Scheme != Uri.UriSchemeHttps))
+                return (null, "auth_settings.token_url no es una URL http(s) válida");
+            if (tokenUrl.UserInfo.Length > 0 || tokenUrl.Query.Length > 0 || tokenUrl.Fragment.Length > 0)
+                return (null, "auth_settings.token_url no puede llevar usuario, ?consulta ni #fragmento");
+            if (string.IsNullOrWhiteSpace(settings.ClientId))
+                return (null, "auth_settings.client_id está vacío");
+            if (settings.ClientAuth is not (null or "basic" or "post"))
+                return (null, "auth_settings.client_auth va como basic o post");
+            oauth2 = new OAuth2Settings(tokenUrl, settings.ClientId, string.IsNullOrWhiteSpace(settings.Scope) ? null : settings.Scope,
+                settings.ClientAuth == "post");
+        }
+
+        HmacSettings? hmac = null;
+        if (strategy == "hmac")
+        {
+            var timestampHeader = settings.TimestampHeader ?? "X-Timestamp";
+            if (!EncabezadoPermitido(timestampHeader) || timestampHeader.Equals(header, StringComparison.OrdinalIgnoreCase))
+                return (null, $"auth_settings.timestamp_header '{timestampHeader}' no es un nombre de encabezado permitido");
+            var prefix = settings.Prefix ?? "";
+            if (prefix.Length > 32 || prefix.Any(ch => ch < 0x21 || ch > 0x7E))
+                return (null, "auth_settings.prefix: hasta 32 caracteres visibles, sin espacios");
+            hmac = new HmacSettings(header, timestampHeader, prefix);
+        }
+
+        return (new OutboundConnection(tenantId, conexion, uri, strategy, header, secret,
             allowedHosts.Select(h => h.Trim().ToLowerInvariant()).ToArray(), timeoutMs,
-            contractTimeouts, esSistemaPrueba), null);
+            contractTimeouts, esSistemaPrueba, oauth2, hmac), null);
     }
 }

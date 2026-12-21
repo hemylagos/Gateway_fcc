@@ -129,6 +129,11 @@ public sealed class EdgeMiddleware(
         }
         finally
         {
+            // Atributos de la traza (COR-06). Nunca la consulta, los encabezados ni el cuerpo: ver FiltroDeAtributos.
+            Activity.Current?.SetTag("fcc.tenant_id", verification.TenantId?.ToString())
+                .SetTag("fcc.route_id", route.RouteId)
+                .SetTag("fcc.direction", "in");
+
             // 8. Registro, sin frenar la llamada.
             log.Write(new TrafficEntry(
                 DateTimeOffset.UtcNow, state.Replica, verification.TenantId, verification.TenantMarker,

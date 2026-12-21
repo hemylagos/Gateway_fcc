@@ -2,9 +2,9 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) y `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**. `dotnet test Fcc.Gateway.Poc.slnx`: **108 de 108** (31 hasta el avance 4, 86 con AV-08).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` y la salida hacia el ERP (AV-08) en `33a0c0b`. Los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09), sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) y `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. `dotnet test Fcc.Gateway.Poc.slnx`: **205 de 205** (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18), sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -26,7 +26,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | COR-06 | 2026-12-16 | Traza propia en cada llamada | ✅ |
 | FCC-01 | 2026-12-16 | WhatsApp se identifica por `phone_number_id` | ✅ |
 | FCC-03 | 2026-12-16 | Mensajes de empresas suspendidas se reenvían marcados | ✅ |
-| FCC-06 | 2026-12-16 | Tiempo de espera configurable por cluster | 🟡 |
+| FCC-06 | 2026-12-16 | Tiempo de espera configurable por cluster | ✅ (rutas `/api` y `/hubs` en `fcc-local.sql`) |
 | FCC-07 | 2026-12-16 | JWT en la API `/v1` | ✅ |
 | EXT-02 | 2026-12-16 | Vulnerabilidad en dependencia transitiva | ✅ |
 | EXT-03 | 2026-12-16 | Migración para bases existentes | ✅ |
@@ -43,8 +43,17 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-05 | 2026-12-18 | Pruebas automáticas del código (`dotnet test`) | ✅ |
 | AV-06 | 2026-12-18 | `Ver-Trafico` y verificación del registro en la demo | ✅ |
 | AV-07 | — | Mensaje de punta a punta con FCC | ❌ (pendiente, necesita FCC) |
-| AV-08 | 2026-12-19 | Salida hacia el ERP (rol `egress`, `gateway-out`) | 🟡 (falta la demo dos veces seguidas en 60 de 60) |
-| AV-09 | 2026-12-19 | Ruta de la salida decodificada una sola vez y registro sin la ruta | 🟡 (falta la demo) |
+| AV-08 | 2026-12-19 | Salida hacia el ERP (rol `egress`, `gateway-out`) | ✅ |
+| AV-09 | 2026-12-19 | Ruta de la salida decodificada una sola vez y registro sin la ruta | ✅ |
+| AV-10 | 2026-12-21 | `..;` escondido en la ruta de la salida | ✅ |
+| AV-11 | 2026-12-21 | Estado de la última recarga y un aviso por elemento excluido (CA-18) | ✅ |
+| AV-12 | 2026-12-21 | Enmascarado de cuerpos y encabezados (CA-13) | ✅ (S3 en la fase de AWS) |
+| AV-13 | 2026-12-21 | Arranque sin PostgreSQL: falla de forma ordenada (CA-12) | ✅ |
+| AV-14 | 2026-12-21 | OpenTelemetry, *span link* y Jaeger (COR-06) | 🟡 (falta verlo en Jaeger) |
+| AV-15 | 2026-12-21 | Contrato de `edge.*` para FCC (FCC-04) | ✅ (documento; el código es de FCC) |
+| AV-16 | 2026-12-21 | `/readyz` revisa el JWKS (FCC-07) | ✅ (falta la identidad real de FCC) |
+| AV-17 | 2026-12-21 | OAuth2 (`oauth2_cc`) y HMAC hacia el ERP | ✅ (falta un ERP real con OAuth2) |
+| AV-18 | 2026-12-21 | nginx vuelve a resolver las IP de los gateways | ✅ |
 
 ---
 
@@ -103,6 +112,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 - **Archivos:** `poc/src/Fcc.Gateway/Pipeline/IgnoreInboundTracePropagator.cs` (nuevo), `poc/src/Fcc.Gateway/Program.cs`.
 - **Verificación:** demo → se envía un `traceparent` propio y la respuesta trae otro id.
 - **Pendiente:** *span link* hacia la traza externa, junto con OpenTelemetry.
+- **Verificación posterior:** el *span link* y OpenTelemetry quedaron en AV-14.
 - **Estado:** ✅
 
 ---
@@ -143,7 +153,8 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - 0 → cluster `api` y ruta `api-v1` excluidos.
   - Vuelta a 5 000 → 3 rutas y ninguna excluida.
 - **Pendiente:** no se crearon rutas `/api` ni `/hubs`; la decisión sigue abierta con FCC.
-- **Estado:** 🟡
+- **Verificación posterior (`CAMBIOS-GATEWAY-8.md`):** `poc/db/locales/fcc-local.sql` crea las rutas `fcc-api` (`/api/{**rest}`) y `fcc-hubs` (`/hubs/{**rest}`) con `auth none`, porque FCC valida su propio token, y el cluster `fcc` con 60 000 ms.
+- **Estado:** ✅
 
 ### FCC-07 · JWT en la API pública
 - **Problema:** `/v1` solo aceptaba API key. SPEC-008 RF-02 pide JWT.
@@ -154,13 +165,14 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 - **Archivos:** `Security/JwtVerifier.cs` (nuevo), `EdgeMiddleware.cs`, `Program.cs`, `Fcc.Gateway.csproj`, `docker-compose.yml`, `.env.example`, `poc/db/init.sql`, migración `001`.
 - **Verificación:** demo con 6 casos: válido, vencido, otro emisor, sin `tenant_id`, `alg=none` y firmado con otra clave.
 - **Pendiente:** probarlo contra la identidad real (SPEC-005) y que `/readyz` revise el JWKS.
+- **Verificación posterior:** `/readyz` revisa el JWKS desde AV-16. Falta la identidad real.
 - **Estado:** ✅
 
 ### Temas de la parte 3 sin cambios en el gateway
 | Tema | Motivo |
 |---|---|
 | FCC-02 · Ruta del webhook | Se mantiene `/webhooks/meta`; **FCC** cambia la suya |
-| FCC-04 · `fcc.*` alimenta `edge.*` | ❌ El esquema `fcc.*` no está en este repositorio |
+| FCC-04 · `fcc.*` alimenta `edge.*` | El esquema `fcc.*` no está en este repositorio. El contrato de lo que FCC tiene que llenar está en `docs/contrato-edge-fcc.md` (AV-15) |
 | FCC-05 · Lista única de planes | ❌ Falta acordar los códigos; luego son solo datos |
 
 ---
@@ -344,7 +356,8 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - **Docker, aparte del stack de la demo:** con PostgreSQL, `echo` y la imagen nueva en contenedores temporales y claves falsas: `init.sh` crea la base con la migración 003 y los datos de la demo; 003 y `salida-demo.sql` se pueden correr dos veces; `fcc-local.sql` carga la conexión `erp`. `gateway-out` respondió 200 con la credencial correcta y sin `X-Fcc-*`, 404 `unknown_connection`, 401, 502 hacia el simulador apagado, y 403 hacia `169.254.169.254` y hacia la IP privada de `echo` en una conexión normal. Además, continuó la traza de FCC y guardó cada llamada con `direction = out` y sin `?...` (desde AV-09 se guarda solo `/salida/{conexion}`). Con el rol de entrada, `/salida` dio 404, `/v1` siguió igual y el registro siguió guardando aun sin la columna `contrato` (base anterior), con `logDropped: 0`.
   - **Demo:** sección "Salida hacia el ERP", con 10 verificaciones nuevas. Con la base recreada (`.\crear-env.ps1`, luego `docker compose down -v; docker compose up -d --build`), la demo dio **59 de 59** el 2026-12-19. La primera vez se cortó porque el `.env` no tenía `FCC_SERVICE_KEY` ni `ERP_SIM_KEY`; ahora `demo.ps1` lo avisa al inicio. La segunda corrida habría fallado (ver AV-09, punto 3).
 - **Verificación posterior (`CAMBIOS-GATEWAY-7.md`):** la revisión encontró tres problemas, arreglados en AV-09: la ruta se decodificaba dos veces y dejaba pasar `..` escondido; el registro guardaba la ruta, donde el mapa del negocio puede poner el documento; y la demo fallaba en la segunda corrida por una traza fija.
-- **Estado:** 🟡 hasta que la demo pase dos veces seguidas con 60 de 60.
+- **Verificación posterior (`CAMBIOS-GATEWAY-8.md`):** la revisión corrió la demo dos veces seguidas en una copia limpia de `4422efb`: **60 de 60** las dos. Los ajustes 1 a 12 se revisaron el 2026-12-21 y ninguno cambia el contrato que usa FCC.
+- **Estado:** ✅
 
 ### AV-09 · Ruta de la salida decodificada una sola vez y registro sin la ruta
 - **Problema:**
@@ -362,27 +375,183 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - `dotnet test`: **108 de 108**: las 102 del parche y 6 casos más (ruta vacía con y sin `/`, OData, `; = : @ + ,`, UTF-8, `?` en la ruta).
   - **Pruebas que fallan si se quita lo que comprueban:** sin la revisión de `.` y `..` fallan 8; sin la decodificación por segmento, 13; con `Uri.EscapeDataString`, 2; sin aceptar la ruta vacía, 1.
   - Antes de aplicarlo: el parche aplicaba limpio sobre `33a0c0b` y daba 102 de 102 en una copia.
-  - **Demo:** falta correrla dos veces seguidas en esta máquina. No hace falta recrear la base, porque no cambió el esquema, pero sí reconstruir las imágenes: `docker compose up -d --build`.
-- **Estado:** 🟡 hasta que la demo pase dos veces seguidas con 60 de 60.
+  - **Demo:** al reconstruir las imágenes, `lb` (nginx) se quedó con las IP viejas de `gateway-a` y `gateway-b`, y una le tocó a `gateway-out`: la mitad de las llamadas recibían 404. Se arregla con `docker compose restart lb`. No es un problema del parche.
+- **Verificación posterior (`CAMBIOS-GATEWAY-8.md`):** en una copia limpia de `4422efb`: 108 de 108, la demo 60 de 60 dos veces seguidas, y con curl `..%2F`, `..%5C` y `..\` dan 403, y OData y `v1;x=1` pasan. Encontró un hueco que dejó el ajuste 2: ver AV-10.
+- **Estado:** ✅
+
+### AV-10 · `..;` escondido en la ruta de la salida
+- **Problema:** desde AV-09, `;` no se codifica, así que `..;/admin` y `..%3B/admin` llegaban al ERP como `..;/admin`. Tomcat y Jetty quitan lo que va después del `;` en cada segmento, leen `..` y la llamada sale de la ruta permitida. La revisión no lo detectaba, porque `..;` no es igual a `..`.
+- **Corrección:** `gateway-avance-8.patch`, de la revisión, sin cambios. En `SalidaHandler.RutaSegura`, antes de comparar con `.` y `..`, se corta cada parte en el primer `;`. `Clientes('0801')` y `v1;x=1` siguen pasando.
+- **Archivos:** `poc/src/Fcc.Gateway/Salida/SalidaHandler.cs`, `poc/tests/Fcc.Gateway.Tests/SalidaTests.cs` (3 casos en `Una_ruta_que_sube_de_carpeta_se_rechaza`: `..;/admin`, `..%3B/admin` y `.;x=1/admin`).
+- **Verificación:**
+  - El parche aplicaba limpio sobre `4422efb`.
+  - `dotnet test`: **111 de 111**.
+  - **Pruebas que fallan si se quita lo que comprueban:** sin cortar en `;` fallan las 3 nuevas.
+  - **Demo:** falta correrla dos veces seguidas en esta máquina: `docker compose up -d --build`, después `docker compose restart lb` y `.\demo.ps1` dos veces. No hace falta recrear la base.
+- **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-21).
+
+## Tareas de `CAMBIOS-GATEWAY-8.md`
+
+### AV-11 · Estado de la última recarga y un aviso por elemento excluido (CA-18)
+- **Problema:** `/edge/status` mostraba `excluded` y `lastReloadError`, pero no si la última recarga salió bien, cuándo ni cuánto tardó. Además, cada recarga volvía a escribir un aviso por cada elemento excluido: una alarma sobre esos avisos saltaría en cada cambio de configuración, aunque el problema fuera el mismo.
+- **Corrección:**
+  - `/edge/status` tiene un bloque `lastReload`: `{ "version", "at", "durationMs", "ok", "excludedCount" }`. `ok` es `false` si la recarga falló entera; en ese caso `version` es la que sigue activa, y `lastReloadError` dice por qué.
+  - `EdgeConfigLoader.AvisarExcluidos` escribe un aviso `Warning` por cada elemento que queda excluido y antes no lo estaba, por ejemplo `Excluido route/ruta-rota: Invalid path ...`. Si sigue excluido en la recarga siguiente, no se repite. Cuando deja de estar excluido, escribe `Ya no está excluido route/ruta-rota` con nivel `Information`. Ese aviso es la "alerta" de CA-18; en AWS se le pone una alarma de CloudWatch.
+  - **Decisión:** un elemento que sigue excluido pero por otro motivo vuelve a avisar, porque el problema cambió. Si se rompe, se arregla y se vuelve a romper, también avisa otra vez.
+  - `Ver-Rutas` (`probar.ps1`) muestra la última recarga de cada réplica.
+- **Archivos:** `poc/src/Fcc.Gateway/Edge/EdgeState.cs`, `Edge/EdgeConfigLoader.cs`, `Program.cs`, `poc/tests/Fcc.Gateway.Tests/RecargaTests.cs`, `poc/demo.ps1`, `poc/probar.ps1`, `docs/pruebas/guia-validacion-gateway.md`, `poc/README.md`.
+- **Verificación:**
+  - `RecargaTests.cs`, 7 casos: una ruta inválida avisa una sola vez en dos recargas; al corregirla sale de `excluded` y se escribe el aviso `Information`; si se rompe otra vez vuelve a avisar; mismo elemento con otro motivo; un aviso por cada elemento nuevo; `lastReload` con versión, duración y excluidos; una recarga fallida queda con `ok: false` y la versión anterior. `dotnet test`: **118 de 118**.
+  - **Pruebas que fallan si se quita lo que comprueban:** sin recordar los excluidos anteriores fallan 2; sin el aviso al corregir, 1; comparando solo por tipo e id, 1; sin guardar la duración ni el resultado, 2.
+  - **Nota:** las pruebas llaman a `AvisarExcluidos` como lo hace `ReloadAsync`, porque `ReloadAsync` necesita PostgreSQL. Que `ReloadAsync` le pase los excluidos anteriores, y que `ExecuteAsync` anote `lastReload`, lo comprueban la demo y la prueba en Docker.
+  - **Docker, aparte del stack de la demo:** PostgreSQL y la imagen nueva en contenedores temporales. Al arrancar, `lastReload` con `ok: true` y 0 excluidos. Una ruta inválida y otra recarga: `excludedCount: 1` y **un solo** aviso `Excluido route/ruta-rota` en el registro, aunque hubo dos versiones (v15 y v16). Al borrarla: `Ya no está excluido route/ruta-rota` y `excluded: []`. Quitando el permiso de lectura de una tabla, la recarga falló: `ok: false`, `version` siguió en la anterior y `lastReloadError` dijo la causa; al devolver el permiso, `ok: true` otra vez.
+  - **Demo:** en la sección CA-18, después de la ruta inválida, se fuerza otra recarga y se comprueba que `lastReload` tenga `ok: true`, la versión nueva y los excluidos contados, y que el registro de `gateway-a` tenga **un** aviso de `ruta-rota`. Son 2 verificaciones más: **62**. Falta correrla dos veces seguidas.
+- **Verificación posterior (2026-12-21):** la primera corrida de la demo con la imagen nueva dio una falla en "La ruta inválida quedó excluida y reportada", con `excluded` vacío. La causa venía de antes: la recarga publicaba las rutas en YARP y después guardaba los datos y los excluidos, así que la demo podía ver `/v2/ping` en 200 y leer `/edge/status` en ese instante. Ahora `EdgeConfigLoader` guarda primero los datos y los excluidos (`Swap` con `marcarCargada: false`), después publica las rutas y al final marca la configuración como cargada (`MarcarCargada`), para que en el primer arranque nunca se atienda sin rutas (CA-12). `dotnet test`: 205 de 205.
+- **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-21).
+
+### AV-12 · Enmascarado de cuerpos y encabezados (CA-13)
+- **Problema:** CA-13 pide que lo que se guarde de una llamada no tenga tarjetas, documentos ni credenciales. La prueba de concepto no guarda cuerpos (AV-04), pero en AWS se subirán a S3, y la función tiene que existir y estar probada antes.
+- **Corrección:** `Logging/Enmascarado.cs`, con `Cuerpo(texto)` y `Encabezados(lista)`. Devuelve una copia segura y nunca lanza error por el contenido.
+  - **Tarjetas:** de 13 a 19 dígitos, seguidos o con espacios o guiones, que pasan la prueba de Luhn, quedan como `************1111`. Dentro de un tramo de números se busca la tarjeta más larga que empiece en cada grupo, sin pasar de 19 dígitos, así el costo no crece con el largo del cuerpo.
+  - **Documentos:** la lista `Enmascarado:Documentos` (por defecto el DNI de Honduras, `\d{4}-?\d{4}-?\d{5}`). Quedan los 4 últimos dígitos y los guiones: `****-****-*2345`. No se busca un documento dentro de un número más largo. Si se configura la lista, reemplaza a la de por defecto.
+  - **Campos por nombre:** `password`, `clave`, `token`, `secret`, `authorization`, `cvv` y `pin` (configurables en `Enmascarado:Campos`), en cualquier nivel del JSON, sin importar mayúsculas, quedan como `"***"`, aunque el valor sea un objeto. También cuentan como parte del nombre: `accessToken`, `client_secret` o `X-Pin`, pero no `shipping` ni `spinner`.
+  - **Texto y JSON mal formado:** `password=...`, `"clave": "..."` y `Authorization: Bearer ...` quedan como `***`; después se buscan tarjetas y documentos.
+  - **Encabezados:** `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Fcc-Service-Key`, las firmas (`*signature*`, `*firma*`) y los que tienen un campo sensible en el nombre (`X-Auth-Token`) no se devuelven nunca. Los demás, con el valor enmascarado.
+  - **Decisión:** si una expresión tarda más de 250 ms, se devuelve `***` en lugar del cuerpo: es mejor perderlo que guardarlo sin enmascarar.
+  - Hoy no se usa en ninguna llamada, porque el gateway no guarda cuerpos. En AWS se usa antes de subir a S3.
+- **Archivos:** `poc/src/Fcc.Gateway/Logging/Enmascarado.cs`, `poc/tests/Fcc.Gateway.Tests/EnmascaradoTests.cs`.
+- **Verificación:**
+  - `EnmascaradoTests.cs`, 22 casos: tarjetas válidas (seguidas, con espacios, con guiones, Amex), 16 dígitos sin Luhn, teléfono y número de 23 dígitos sin tocar, DNI con y sin guiones, campos anidados, tarjeta como número JSON, JSON mal formado, formularios y `Authorization: Bearer`, encabezados, lista de documentos desde la configuración, un documento dentro de un número más largo, un cuerpo de 300 000 números y vacío o nulo.
+  - **Pruebas que fallan si se quita lo que comprueban:** sin Luhn fallan 3; sin documentos, 5; documentos sin el límite de dígitos, 8; campos solo en el primer nivel, 3; campos por nombre exacto, 2; campos que contengan la palabra en cualquier parte, 1; sin las tarjetas escritas como número, 1; JSON mal formado que lanza error, 3; texto sin campos, 4; sin `Bearer`, 1; encabezados sin firmas, 1; sin la lista de encabezados prohibidos, 1; tarjetas sin separadores, 4; configuración ignorada, 1. Con la búsqueda sin el tope de 19 dígitos, la prueba del cuerpo grande no termina.
+- **Estado:** ✅. Subir a S3, en la fase de AWS.
+
+### AV-13 · Arranque sin PostgreSQL: falla de forma ordenada (CA-12)
+- **Problema:** una réplica que arrancaba sin PostgreSQL no tenía configuración: `/readyz` ya daba 503, pero cualquier llamada llegaba a YARP sin rutas (404) o a la salida sin claves (401), con errores que no decían la causa.
+- **Decisión** (propuesta de `CAMBIOS-GATEWAY-8.md`, confirmada por Rubén): fallar de forma ordenada, **sin caché en disco**. Una caché guardaría los secretos de los ERP (`edge.dev_secret`) y los hashes de las claves en un archivo del contenedor. Se puede volver a pensar cuando los secretos estén en Secrets Manager.
+- **Corrección:**
+  - `EdgeState.Cargada` pasa a `true` con la primera recarga buena. `/readyz` usa esa marca en lugar de `version > 0`, así una base recién creada con versión 0 también cuenta.
+  - `Pipeline/SinConfiguracion.cs`: mientras no hay configuración, todo responde `503` con `X-Fcc-Error: no_config`, `Retry-After: 5` y `{error, traceId}`, sin reenviar nada, en la entrada y en la salida. `/healthz` (200), `/readyz` (503 `no_config`) y `/edge/status` siguen respondiendo.
+  - `/healthz` y `/readyz` se movieron a `MapSalud`, para probarlos tal cual.
+  - El cargador espera como máximo 5 s para conectar a PostgreSQL (Npgsql espera 15 s por defecto), salvo que la cadena traiga su propio `Timeout`. Con eso, y el reintento cada 2 s, la réplica carga en menos de 10 s cuando la base vuelve.
+  - Una réplica que ya tenía configuración sigue con ella si PostgreSQL se cae (CA-19), como antes.
+  - **Nota:** en local, nginx no revisa `/readyz`, así que mientras `gateway-b` no tiene configuración, la mitad de las llamadas por el 8080 reciben 503. En AWS, el ALB revisa `/readyz` y no le manda tráfico.
+- **Archivos:** `poc/src/Fcc.Gateway/Pipeline/SinConfiguracion.cs` (nuevo), `Edge/EdgeState.cs`, `Edge/EdgeConfigLoader.cs`, `Program.cs`, `poc/tests/Fcc.Gateway.Tests/SinConfiguracionTests.cs`, `poc/demo.ps1`.
+- **Verificación:**
+  - `SinConfiguracionTests.cs`, 15 casos: `/healthz` 200, `/readyz` 503 `no_config`, cinco llamadas distintas con 503 y `X-Fcc-Error` sin reenviar, `/edge/status` disponible, carga sin reiniciar, una recarga fallida con configuración no saca a la réplica, versión 0 cargada y el tiempo de conexión.
+  - **Pruebas que fallan si se quita lo que comprueban:** sin el middleware fallan 6; `/healthz` cerrado, 1; sin `X-Fcc-Error`, 5; `/edge/status` cerrado, 1; `/healthz/...` abierto, 1; `Cargada` que nunca pasa a `true`, 3; `/readyz` por versión, 1; sin los 5 s, 2; pisando un `Timeout` que ya estaba, 2.
+  - **Docker, aparte del stack de la demo:** la entrada y la salida arrancaron sin PostgreSQL: `/healthz` 200, `/readyz` 503 `no_config`, `/v1/ping` y `/salida/...` 503 con `X-Fcc-Error: no_config`, `/edge/status` 200. Al crear la base, las dos cargaron la configuración en **1,8 s** desde que la base aceptó conexiones, sin reiniciar.
+  - **Demo:** sección nueva "Arranque sin PostgreSQL", con 4 verificaciones: se apaga `postgres`, se reinicia `gateway-b` y se comprueban `/healthz`, `/readyz` y una llamada, y al volver la base, que cargue en 10 s o menos. Son **66**. Falta correrla dos veces seguidas.
+- **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-21).
+
+### AV-14 · OpenTelemetry, *span link* y Jaeger (COR-06)
+- **Problema:** las trazas solo existían dentro de cada réplica: no se exportaban. Además, la entrada descartaba la traza que mandaba el cliente, y no quedaba forma de relacionarla con la nuestra.
+- **Corrección:**
+  - **Paquetes:** `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Instrumentation.AspNetCore`, `OpenTelemetry.Instrumentation.Http` y `OpenTelemetry.Exporter.OpenTelemetryProtocol`, versión 1.22.0, de nuget.org. `dotnet list package --vulnerable`: sin vulnerabilidades conocidas.
+  - **`Pipeline/Trazas.cs`:** solo se activa si está `OTEL_EXPORTER_OTLP_ENDPOINT`. Sin esa variable no se registra nada de OpenTelemetry y el gateway funciona igual que antes. Exporta las llamadas que recibe, las que hace con `HttpClient` y las de YARP, con el servicio `fcc-gateway-ingress` o `fcc-gateway-egress`.
+  - **Atributos:** `fcc.tenant_id`, `fcc.route_id` y `fcc.direction`, que ponen `EdgeMiddleware` (`in`) y `SalidaHandler` (`out`, con la conexión como `route_id`).
+  - **Lo que nunca se exporta:** `FiltroDeAtributos` quita `url.query`, los encabezados, los cuerpos, cualquier valor con `?` o `verify_token` y la consulta del nombre del span. Se aplica en `EnrichWithHttpRequest` (y en los demás `Enrich`) y otra vez al terminar cada span. Las excepciones no se guardan en el span, porque su mensaje puede traer datos de la llamada.
+  - **Decisión: la salida tampoco exporta la ruta.** Como en el registro (AV-09), `url.path` queda en `/salida/{conexion}` y `url.full` hacia el ERP, solo con el host, porque el mapa del negocio puede poner el documento de una persona en la ruta. El documento no lo pedía.
+  - **Span link (COR-06):** `UseTrazaExterna`, en la entrada. Si llega un `traceparent` válido de afuera, la traza propia sigue siendo la raíz y el id externo queda como `ActivityLink`.
+  - **Hallazgo:** las instrumentaciones de OpenTelemetry tienen su propio propagador. Con el que traen, la de ASP.NET Core volvía a leer el `traceparent` de afuera y lo ponía como padre (se saltaba `IgnoreInboundTracePropagator`), y la de `HttpClient` le escribía al ERP la traza de FCC. Se cambió por `SinPropagacion`, que no lee ni escribe nada: así solo decide .NET, como antes. Las pruebas lo detectaron.
+  - **Jaeger:** servicio `jaeger` (`jaegertracing/jaeger:2.5.0`) en `docker-compose.yml`, con `profiles: ["trazas"]` y la interfaz en `127.0.0.1:16686`. OTLP (4317) queda solo dentro de la red de Docker. Los gateways reciben `OTEL_EXPORTER_OTLP_ENDPOINT` del `.env`, vacío por defecto; `.env.example` explica cómo activarlo.
+- **Archivos:** `poc/src/Fcc.Gateway/Pipeline/Trazas.cs` (nuevo), `Pipeline/IgnoreInboundTracePropagator.cs`, `Pipeline/EdgeMiddleware.cs`, `Salida/SalidaHandler.cs`, `Program.cs`, `Fcc.Gateway.csproj`, `poc/docker-compose.yml`, `poc/.env.example`, `poc/tests/Fcc.Gateway.Tests/TrazasTests.cs`, `poc/tests/Fcc.Gateway.Tests/SalidaTests.cs`.
+- **Verificación:**
+  - `TrazasTests.cs`, 9 casos: con un `traceparent` de afuera, la Activity no tiene padre y tiene un link con ese id, también en el span exportado; sin `traceparent`, con uno inválido o con basura, no hay link; ningún atributo tiene `?`, `verify_token`, la clave ni la consulta, tampoco en el span de `HttpClient`; el filtro solo; el filtro de la salida; sin la variable no se registra OpenTelemetry. En `SalidaTests.cs`, un caso más: la salida continúa la traza de FCC, el span lleva los tres atributos `fcc.*`, no tiene la ruta, la consulta ni el documento, y el ERP recibe una traza nueva. `dotnet test`: **165 de 165**, tres corridas seguidas.
+  - **Pruebas que fallan si se quita lo que comprueban:** sin el link fallan 2; sin `SinPropagacion`, 6; con un propagador que escribe, 6; el filtro sin `url.query`, 3; sin `verify_token`, 1; dejando la consulta en `url.full`, 3; activado sin la variable, 1; la salida sin atributos, 1; la salida sin quitar la ruta, 2. Quitando solo el procesador del final, los `Enrich` lo cubren y las pruebas pasan: es una segunda defensa.
+  - **Docker, aparte del stack de la demo:** entrada, salida, echo y PostgreSQL en contenedores temporales, exportando por OTLP a un receptor local que guardaba lo que llegaba. Llegaron spans de `fcc-gateway-ingress` y `fcc-gateway-egress` con `fcc.tenant_id`, `fcc.route_id` (`api-v1`, `erp-echo`) y `fcc.direction`; el span de `/v1/ping` tenía el link al `traceparent` de afuera; la salida siguió la traza de FCC y el ERP recibió otra. En lo exportado no aparecieron `verify_token`, el documento, `token=abc`, las claves ni ninguna consulta. La salida exportó `/salida/erp-echo` y `http://echo:8080`, sin la ruta.
+  - **Falta:** verlo en Jaeger. La imagen no se descargó en esta revisión: se baja la primera vez que corras `docker compose --profile trazas up -d`.
+- **Estado:** 🟡 hasta verlo en Jaeger.
+
+### AV-15 · Contrato de `edge.*` para FCC (FCC-04)
+- **Problema:** FCC tiene que llenar las tablas de `edge.*` desde su administración, y no había un documento que dijera cuáles, qué columnas son obligatorias ni qué pasa si un dato está mal.
+- **Corrección:** `docs/contrato-edge-fcc.md`. Por cada tabla: qué es, quién la escribe (FCC u operación), columnas obligatorias, qué valida el gateway y qué pasa con un dato malo, y cómo rotar cada clave sin cortar el servicio (dos activas, se cambia el cliente, se retira la vieja).
+  - **Propuesta de rol `fcc_edge_admin`:** puede escribir las tablas de cada negocio (`tenant_edge`, `channel_binding`, `api_key`, `inbound_connection`, `outbound_connection` y, en local, `dev_secret`). Nunca `traffic_log`, ni `route`, `cluster`, `plan_limit`, `service_credential` o `config_version`, que afectan a todos los negocios y son de operación. Para que el trigger de versión funcione con ese rol, `edge.bump_version()` pasa a `security definer`. No está aplicada: la decide Rubén con FCC.
+  - **Hallazgos al revisar el código:**
+    1. Un `settings` de `inbound_connection` que no es JSON válido hace fallar la recarga entera (el gateway se queda con la configuración anterior), en lugar de excluir solo esa conexión.
+    2. Un `secret_ref` de `inbound_connection` que no existe se ignora sin avisar.
+    3. Un plan sin filas en `plan_limit` no tiene límite.
+
+    Están anotados en el documento; los dos primeros deberían excluir la conexión, como en la salida.
+- **Archivos:** `docs/contrato-edge-fcc.md` (nuevo).
+- **Verificación:** cada regla del documento se comprobó contra `init.sql`, `003-salida.sql`, `EdgeConfigLoader.cs`, `SalidaExtensions.Build`, `InboundVerifiers.cs` y `TenantRateLimiter.cs`.
+- **Estado:** ✅ (documento). El código que llena las tablas es de FCC.
+
+### AV-16 · `/readyz` revisa el JWKS (FCC-07)
+- **Problema:** con `Jwt:Authority`, una réplica sin ninguna llave de la identidad de FCC respondía `/readyz` 200, pero no podía validar ningún token de la API (`503 jwks_unavailable` en cada llamada).
+- **Corrección:**
+  - `JwtVerifier.RevisarJwksAsync` pide los metadatos y el JWKS. Si salen bien, guarda cuántas llaves hay; si fallan y ya había llaves, se queda con ellas y marca `JwksStale`. Un JWKS sin llaves no cuenta.
+  - `Security/JwksMonitor.cs`: la llama al arrancar y después cada `Jwt:JwksCheckSeconds` (60 por defecto); mientras no haya llaves o estén viejas, cada 5 s.
+  - `/readyz`: con `Jwt:Authority` y sin ninguna llave, `503` con `status: jwks_unavailable`. Si ya tenía llaves y la identidad se cae, sigue en `200`.
+  - `/edge/status`: `jwksKeys`, `jwksStale` y `jwksLastOkUtc` (`null` con la llave de desarrollo).
+  - La validación de tokens no cambió: sigue con su caché y la recarga por rotación (AJ-03).
+  - Con la llave de desarrollo (`Jwt:DevSigningKey`), como en la demo, no cambia nada.
+- **Archivos:** `poc/src/Fcc.Gateway/Security/JwtVerifier.cs`, `Security/JwksMonitor.cs` (nuevo), `Pipeline/SinConfiguracion.cs`, `Program.cs`, `poc/tests/Fcc.Gateway.Tests/JwksReadyTests.cs`.
+- **Verificación:**
+  - `JwksReadyTests.cs`, 7 casos, con el servidor de identidad de `JwtRotationTests`: sin servidor da `503 jwks_unavailable`; antes de la primera revisión, también; con el servidor, `200`; si el servidor se cae después, sigue en `200`, `jwksStale` pasa a `true` y los tokens se siguen validando, y al volver pasa a `false`; un JWKS sin llaves no cuenta; con la llave de desarrollo no cambia nada; el monitor revisa solo y detecta la caída. `dotnet test`: **172 de 172**.
+  - **Pruebas que fallan si se quita lo que comprueban:** `/readyz` sin revisar el JWKS, 3; sin mirar si usa JWKS, 1; `jwksStale` que nunca pasa a `true`, 2; borrar las llaves cuando la identidad se cae, 2; `jwksStale` que no se limpia, 1; un JWKS vacío que cuenta, 1; el monitor sin revisar, 1.
+  - **Falta:** la prueba contra la identidad real, cuando FCC publique su JWKS. La demo usa la llave de desarrollo, así que no cambia.
+- **Estado:** ✅. Falta la identidad real de FCC.
+
+### AV-17 · OAuth2 y HMAC hacia el ERP
+- **Problema:** la salida solo sabía poner una credencial fija (`api_key`, `bearer`, `basic`). Muchos ERP piden un token OAuth2 que vence, o una firma de cada llamada.
+- **Corrección:**
+  - **Migración `004-salida-oauth2-hmac.sql`:** agrega `oauth2_cc` y `hmac` al `check` de `auth_strategy`. Se puede correr más de una vez; `init.sh` la corre al crear la base.
+  - **`oauth2_cc`** (client credentials), en `Salida/OAuth2Tokens.cs`:
+    - `auth_settings`: `{"token_url", "client_id", "scope"}`, y `client_auth` (`basic` por defecto, como pide RFC 6749; `post` manda el secreto en el formulario). El `client_secret` va en `secret_ref`.
+    - El token se guarda en memoria por conexión y se usa hasta 60 s antes de que venza (sin `expires_in`, 5 minutos). Si varias llamadas lo necesitan a la vez, se pide una sola vez. Si cambia la URL, el `client_id`, el `scope` o el secreto, se pide otro.
+    - Si el ERP responde `401`, se pide un token nuevo y se reintenta **una** vez, aunque sea un `POST`: con `401` el ERP no hizo nada. No cuenta como reintento.
+    - **`token_url` pasa por la misma revisión que el destino:** HTTPS (HTTP solo en un sistema de prueba), host en `allowed_hosts` e IP no interna, antes de llamar (`SalidaHandler.DestinoPermitido`, que ahora usa también `BuildTarget`), y al conectar, por `SsrfGuard`, con el mismo `HttpClient`. Si no se permite: `403 destination_blocked`, sin pedir el token.
+    - **Código nuevo de `X-Fcc-Error`: `502 token_unavailable`**, si el servidor de tokens no responde, responde un error, o no da un `access_token` `bearer`. No marca el circuit breaker del ERP: el ERP no tiene la culpa.
+  - **`hmac`:** `auth_settings` `{"header", "timestamp_header", "prefix"}` (por defecto `X-Signature`, `X-Timestamp` y sin prefijo). La firma es `hex(HMAC-SHA256(secreto, timestamp + "." + cuerpo))`, con el timestamp en segundos Unix: el mismo formato que la entrada acepta en `/hooks`. Si FCC manda esos encabezados, se quitan.
+  - **Validación al cargar** (se excluye la conexión): `token_url` que no es `http(s)` o lleva usuario, `?` o `#`; `client_id` vacío; `client_auth` que no es `basic` ni `post`; encabezados que no son nombres válidos o son de FCC (`X-Fcc-*`), de la conexión (`Host`, `Content-Length`, `Content-Type`…) o de la traza; `timestamp_header` igual a `header`; `prefix` con espacios o más de 32 caracteres; una `auth_strategy` desconocida.
+- **Archivos:** `poc/db/migraciones/004-salida-oauth2-hmac.sql` (nuevo), `poc/db/init.sh`, `poc/docker-compose.yml`, `poc/src/Fcc.Gateway/Salida/OAuth2Tokens.cs` (nuevo), `Salida/SalidaHandler.cs`, `Salida/SalidaExtensions.cs`, `Edge/EdgeModels.cs`, `poc/tests/Fcc.Gateway.Tests/SalidaAuthTests.cs` (nuevo), `SalidaTests.cs` (servidor de tokens falso en el escenario), `docs/contrato-edge-fcc.md`, `poc/README.md`.
+- **Verificación:**
+  - `SalidaAuthTests.cs`, 33 casos: el token se pide una vez y se reutiliza (y el ERP nunca ve el `client_secret`); `client_auth: post`; se renueva a 59 s de vencer y no a 61 (con un reloj de prueba); 8 llamadas a la vez piden un solo token; un `401` pide un token nuevo y reintenta una vez un `POST`, y el token nuevo queda guardado; si el `401` sigue, se reintenta una sola vez; con `bearer` fijo, un `401` no se reintenta; `token_url` hacia `127.0.0.1` en una conexión normal y hacia un host fuera de `allowed_hosts` dan `403` sin pedir el token ni llamar al ERP; un nombre que resuelve a loopback lo bloquea `SsrfGuard` al conectar; el servidor de tokens caído da `502 token_unavailable` y queda en el registro; seis respuestas malas del servidor de tokens dan `502 token_unavailable`; la firma HMAC coincide con la que calcula la prueba y el ERP la recibe con su timestamp, aunque FCC mande otra; la entrada acepta la firma de la salida; y 14 casos de validación al cargar. `dotnet test`: **205 de 205**.
+  - **Pruebas que fallan si se quita lo que comprueban:** sin caché (la revisión con el candado), 1; sin el margen de 60 s, 1; sin candado, 14; sin renovar el token rechazado, 2; sin `scope`, 2; aceptar cualquier `token_type`, 1; sin el reintento por `401`, 2; reintento sin límite, 1; reintento también con `bearer`, 1; sin revisar `token_url`, 1; `token_unavailable` cambiado, 7; firma sin el timestamp, 2; sin el prefijo, 1; dejar la firma o el timestamp de FCC, 1 cada uno; sin validar `token_url`, 2; sin encabezados reservados, 2; estrategia desconocida, 1. Quitar solo la primera lectura del caché no hace fallar ninguna: es un atajo, la segunda lectura con el candado da el mismo resultado.
+  - **Docker, aparte del stack de la demo:** PostgreSQL 17 con `init.sh` y claves falsas: la base nueva queda con el `check` nuevo; `004` se puede correr dos veces; sobre una base con el `check` anterior, `004` lo cambia; una fila `oauth2_cc` y una `hmac` se guardan y suben la versión; `magia` se rechaza.
+  - **Falta:** probarlo contra un ERP real con OAuth2. La demo no cambia: `erp-echo` sigue con `api_key`.
+- **Estado:** ✅. mTLS y Secrets Manager quedan para la fase de AWS.
 
 ---
 
+### AV-18 · nginx vuelve a resolver las IP de los gateways
+- **Problema:** la segunda corrida seguida de la demo falló en "Con una réplica apagada, 20 de 20 webhooks llegan por la otra" (20 errores, `502` en 0 ms). nginx (`lb`) averiguaba las IP de `gateway-a` y `gateway-b` una sola vez, al arrancar. La sección nueva "Arranque sin PostgreSQL" (AV-13) reinicia `gateway-b`, que puede quedar con otra IP; nginx seguía con la vieja. Con `gateway-a` arriba no se notaba (nginx salta a la que responde), pero al apagarlo no quedaba a dónde mandar. Comprobado: 10 llamadas por el 8080 quedaron en `edge.traffic_log` todas atendidas por `gateway-a`. Es lo mismo que obligaba a hacer `docker compose restart lb` después de cada `up -d --build`.
+- **Corrección:** en `poc/nginx.conf`, `zone gateway 64k;` en el upstream y `resolve` en cada `server`. nginx vuelve a preguntar al DNS de Docker cada 5 s (`resolver 127.0.0.11 valid=5s`, que ya estaba). Es lo que hace el ALB en AWS: sigue a las réplicas aunque cambien de IP. nginx 1.27.5 lo trae desde la 1.27.3.
+- **Archivos:** `poc/nginx.conf`.
+- **Verificación:**
+  - `nginx -t` correcto dentro de `lb`.
+  - Después de reiniciar `lb`: 10 llamadas por el 8080, 5 a cada réplica.
+  - Se intercambiaron las IP de `gateway-a` y `gateway-b` (se apagaron las dos y se arrancaron en orden inverso). Un minuto después, con `gateway-a` apagado, **20 de 20** llamadas llegaron por `gateway-b`; antes del cambio daban 20 errores.
+  - **Ojo:** nginx no sigue el cambio al instante. En una prueba hecha a los pocos segundos de cambiar las IP todavía mandaba a la vieja; a los 25 s ya repartía bien. En la demo pasa más de un minuto entre el reinicio de `gateway-b` y la prueba de la réplica apagada de la corrida siguiente.
+  - Las pruebas dejaron filas `401` en `edge.traffic_log` con rutas `/v1/diagnostico-*` y `/v1/diag-*`; se borran solas con la partición en 7 días.
+- **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-21). Desde ahora `docker compose restart lb` ya no hace falta después de `up -d --build`.
+
 ## Pendientes que deja esta bitácora
-1. Mensaje de punta a punta con FCC: del simulador de WhatsApp a la consola de FCC y de vuelta, con SignalR conectado 5 minutos (`CAMBIOS-GATEWAY-5.md`, tarea 3). Con la salida lista, agregar: buscar un cliente por documento desde FCC, por la conexión `erp`, y verlo en `Ver-Trafico` con `direction = 'out'`. Anotar el resultado como **AV-07**, aunque falle. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.**
-2. Estado de la última recarga en `/edge/status` (CA-18), caché de configuración en disco (CA-12) y enmascarado de cuerpos (CA-13).
-3. *Span link* y exportación a OpenTelemetry (COR-06).
-4. FCC: leer `X-Fcc-Tenant-Status` en la ingesta y cambiar su ruta a `/webhooks/meta`.
-   Acordar también el formato del token: `tenant_id` o `empresa_id`, emisor y audiencia, y algoritmo de firma (HS256 o RS256/ES256).
-5. Decidir con FCC los temas FCC-04, FCC-05 y FCC-06.
-6. JWT contra la identidad real y `/readyz` revisando el JWKS (FCC-07).
-7. Registro de tráfico a SQS y S3 con enmascarado. Hoy va directo a `edge.traffic_log` (AV-04).
-8. Salida: confirmar con Rubén los ajustes de AV-08 (sobre todo 1, 2 y 3); OAuth2, HMAC y mTLS hacia el ERP; secretos en Secrets Manager.
+Según `CAMBIOS-GATEWAY-8.md`, parte 2. Al cerrar cada uno, se anota su entrada.
+
+| Pendiente | Cómo se cierra | Quién | Estado |
+|---|---|---|---|
+| Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Nosotros, con FCC corriendo | ❌ |
+| CA-18: estado de la última recarga | `lastReload` en `/edge/status` y un aviso por elemento excluido nuevo (`CAMBIOS-GATEWAY-8.md`, 3.1) | Nosotros | ✅ hecho en AV-11 |
+| CA-12: arranque sin PostgreSQL | Fallar de forma ordenada (`/readyz` 503 `no_config`), sin caché en disco, porque guardaría los secretos (3.2). Rubén lo confirmó | Nosotros | ✅ hecho en AV-13 |
+| CA-13: enmascarado | `Logging/Enmascarado.cs` con sus pruebas (3.3). S3 queda para la fase de AWS | Nosotros | ✅ hecho en AV-12 (S3, fase AWS) |
+| OpenTelemetry y *span link* (COR-06) | Exportación OTLP opcional, *span link* para el `traceparent` de afuera y Jaeger con el perfil `trazas` (3.4) | Nosotros | 🟡 hecho en AV-14, falta verlo en Jaeger |
+| FCC lee `X-Fcc-Tenant-Status` y acepta `/webhooks/meta` | Fuera de este repositorio | FCC | ➡ FCC |
+| Nombre del claim de la empresa en el JWT | `Jwt:TenantClaim`, con `empresa_id` para FCC (3.5). Antes, confirmar con FCC el formato de `empresa_id`: hoy el gateway exige un GUID | Nosotros, después de que FCC confirme | ⏸ esperando a FCC |
+| FCC-04: `fcc.*` alimenta `edge.*` | `docs/contrato-edge-fcc.md` con lo que FCC tiene que llenar (3.6). El código es de FCC | Nosotros (documento), FCC (código) | ✅ documento (AV-15); ➡ FCC el código y el rol `fcc_edge_admin` |
+| FCC-05: lista única de planes | Esperar los códigos de plan. Después son solo datos | Rubén | ⏸ esperando a Rubén |
+| FCC-06: `/api` y `/hubs` | Ya está en `fcc-local.sql` | — | ✅ |
+| `/readyz` revisa el JWKS (FCC-07) | `jwks_unavailable` y `jwksStale` (3.7). La prueba contra la identidad real, cuando FCC publique su JWKS | Nosotros | ✅ hecho en AV-16; ⏸ falta la identidad real |
+| SQS y S3 | La decisión temporal de AV-04 se mantiene | Fase AWS | ➡ fase AWS |
+| Ajustes 1 a 12 de AV-08 | Revisados el 2026-12-21; ninguno cambia el contrato que usa FCC. Si Rubén objeta alguno, se avisa | — | ✅ |
+| OAuth2 y HMAC hacia el ERP | `oauth2_cc` y `hmac` con la migración `004` (3.8) | Nosotros | ✅ hecho en AV-17; ⏸ falta un ERP real con OAuth2 |
+| mTLS hacia el ERP, Secrets Manager, carga y caída de réplicas | Fuera de la prueba de concepto | Fase AWS | ➡ fase AWS |
 
 ## Cómo agregar una entrada nueva
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-10 · Título corto
+### AV-19 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

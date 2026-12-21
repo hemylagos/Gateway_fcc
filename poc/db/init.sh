@@ -30,6 +30,10 @@ psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POST
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
   -f /fcc/003-salida.sql
 
+# Salida con OAuth2 (client credentials) y HMAC (CAMBIOS-GATEWAY-8, 3.8).
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
+  -f /fcc/004-salida-oauth2-hmac.sql
+
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
   -v fcc_service_key="$FCC_SERVICE_KEY" \
   -v erp_sim_key="$ERP_SIM_KEY" \

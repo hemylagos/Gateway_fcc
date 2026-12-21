@@ -36,8 +36,8 @@ Para que las pruebas automáticas funcionen sin cambios, la implementación real
 | Puerto | Escucha en `8080` dentro del contenedor |
 | Configuración | Lee `ConnectionStrings__Edge`, `ConnectionStrings__Redis`, `Meta__AppSecret`, `Meta__VerifyToken` y `Edge__Replica` |
 | Base de datos | Lee el esquema `edge` (tablas de `poc/db/init.sql`). Si la real usa otro esquema, ajusta `init.sql` |
-| Salud | `GET /healthz` y `GET /readyz` |
-| Estado | `GET /edge/status` con `configVersion`, `routesPublishedAtVersion`, `routes` y `excluded[]` (`kind`, `id`, `error`) |
+| Salud | `GET /healthz` y `GET /readyz`. `/readyz` da `503` con `no_config` (sin configuración) o `jwks_unavailable` (con `Jwt:Authority` y sin llaves) |
+| Estado | `GET /edge/status` con `configVersion`, `routesPublishedAtVersion`, `routes`, `excluded[]` (`kind`, `id`, `error`) y `lastReload` (`version`, `at`, `durationMs`, `ok`, `excludedCount`) |
 | Cabeceras al backend | `X-Fcc-Tenant-Id`, `X-Fcc-Credential-Id`, `X-Fcc-Route-Id`, `X-Fcc-Limit-State`, `traceparent` |
 | Cabecera de respuesta | `X-Correlation-Id` |
 | Errores | JSON `{"error": "<código>", "traceId": "..."}` con los códigos de la sección 3 |
@@ -50,7 +50,7 @@ Para que las pruebas automáticas funcionen sin cambios, la implementación real
 .\demo.ps1
 ```
 
-**Está bien si termina con:** `Resultado: 60 OK, 0 con falla`.
+**Está bien si termina con:** `Resultado: 66 OK, 0 con falla`.
 
 Si algo falla, la línea `[FALLA]` dice qué criterio no se cumple y qué respondió el gateway. Para revisarlo a mano, usa la sección 3.
 
@@ -69,7 +69,7 @@ cd poc
 dotnet test Fcc.Gateway.Poc.slnx
 ```
 
-**Está bien si termina con:** `Con error: 0`. Hoy son 108 pruebas: Meta, HMAC y API key de conexiones, JWT, rotación de llaves JWT, límite sin Redis, registro de tráfico y la salida hacia el ERP (`SalidaTests.cs`, 77 casos, con la revisión de la ruta).
+**Está bien si termina con:** `Con error: 0`. Hoy son 205 pruebas: Meta, HMAC y API key de conexiones, JWT, rotación de llaves JWT, límite sin Redis, registro de tráfico, estado de la recarga (`RecargaTests.cs`), arranque sin PostgreSQL (`SinConfiguracionTests.cs`), enmascarado (`EnmascaradoTests.cs`), trazas (`TrazasTests.cs`), JWKS en `/readyz` (`JwksReadyTests.cs`), OAuth2 y HMAC hacia el ERP (`SalidaAuthTests.cs`) y la salida hacia el ERP (`SalidaTests.cs`, 80 casos, con la revisión de la ruta).
 
 ---
 
@@ -128,7 +128,7 @@ Marca cada casilla cuando obtengas el resultado esperado.
 | ☐ | CA-21 Llave nueva al instante | `Crear-Llave -Llave mia` y luego `Probar-Api -Llave mia` | `200` sin reiniciar nada |
 | ☐ | CA-21 Llave desactivada | `Desactivar-Llave -Llave mia` y luego `Probar-Api -Llave mia` | `401` en menos de 5 s |
 | ☐ | CA-11 / CA-18 Ruta nueva | `Crear-Ruta -Id api-v2 -Ruta '/v2/{**rest}'` | "funcionando en gateway-a y gateway-b en N ms"; **N ≤ 5000** (se espera alrededor de 1000) |
-| ☐ | CA-18 Ruta inválida no rompe nada | `Crear-RutaRota`, luego `Ver-Rutas` y `Probar-Api` | `ruta-rota` sale **EXCLUIDA** en las dos réplicas y `Probar-Api` sigue en `200` |
+| ☐ | CA-18 Ruta inválida no rompe nada | `Crear-RutaRota`, luego `Ver-Rutas` y `Probar-Api` | `ruta-rota` sale **EXCLUIDA** en las dos réplicas, con `Última recarga: ok` y `1 excluidos`, y `Probar-Api` sigue en `200`. En `Ver-Logs gateway-a`, **un solo** aviso `Excluido route/ruta-rota`, aunque haya otras recargas; al borrarla, `Ya no está excluido route/ruta-rota` |
 | ☐ | CA-17 Cliente nuevo bajo tráfico | `demo.ps1` | Alta en ≤ 5 s y **0 errores** en el tráfico de los demás |
 | ☐ | Limpieza | `Borrar-Ruta api-v2; Borrar-Ruta ruta-rota` | Las rutas vuelven a ser 3 |
 
@@ -151,6 +151,8 @@ Marca cada casilla cuando obtengas el resultado esperado.
 | ☐ | CA-19 Vuelve PostgreSQL | `Encender postgres`, esperar 5 s y luego `Ver-Estado` | `listenConnected: true` y misma `configVersion` en las dos réplicas |
 | ☐ | Cae una réplica | `Apagar gateway-a`, luego `Probar-Api` varias veces | Todas `200`, atendidas por `gateway-b` |
 | ☐ | Vuelve la réplica | `Encender gateway-a` y luego `Ver-Salud` | 4 × `200` |
+| ☐ | CA-12 Arranca sin PostgreSQL | `Apagar postgres`, luego `docker compose restart gateway-b` y `Ver-Estado 8082` | `configVersion: 0` y `lastReloadError` con la causa. `curl.exe -i http://localhost:8082/readyz` da `503` `no_config`, y `curl.exe -i -H "X-Api-Key: $KeyA" http://localhost:8082/v1/pedidos` da `503` con `X-Fcc-Error: no_config`. `/healthz` sigue en `200` |
+| ☐ | CA-12 Vuelve PostgreSQL | `Encender postgres` y luego `Ver-Estado 8082` | En 10 s o menos, la misma `configVersion` que `gateway-a`, sin reiniciar `gateway-b` |
 
 ### G. Trazabilidad
 
@@ -160,6 +162,7 @@ Marca cada casilla cuando obtengas el resultado esperado.
 | ☐ | CA-01 Cada llamada queda registrada | `Ver-Trafico` | Filas con `replica`, `method`, `path`, `route_id`, `tenant_id`, `status_code`, `latency_ms` y `trace_id`, de `gateway-a` y de `gateway-b`. El `trace_id` es el mismo que `X-Correlation-Id` |
 | ☐ | La ruta guardada no lleva la parte `?...` | `Probar-Api -Ruta '/v1/pedidos?token=prueba'` y luego `Ver-Trafico -Cantidad 5` | La fila de esa llamada tiene `path` = `/v1/pedidos`, sin `?token=prueba`. (La verificación de Meta, `Probar-VerificacionMeta`, no sirve para esta prueba: la responde el gateway directamente y no queda en el registro) |
 | ☐ | Registro sin pérdidas | `Ver-Estado` y `Ver-Estado 8082` | `logDropped: 0` en las dos réplicas |
+| ☐ | COR-06 Trazas en Jaeger (opcional) | En el `.env`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317`; luego `docker compose --profile trazas up -d`, `curl.exe -H "X-Api-Key: $KeyA" -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" http://localhost:8080/v1/pedidos` y `Probar-Salida`. Abrir http://localhost:16686 | Servicios `fcc-gateway-ingress` y `fcc-gateway-egress`. Cada span con `fcc.tenant_id`, `fcc.route_id` y `fcc.direction`; el de la entrada, con un *link* al `traceparent` que mandaste y otro id de traza; ninguno con la consulta (`?...`) ni encabezados; el de la salida, con `/salida/{conexion}` y sin la ruta del ERP. Al terminar, vaciar la variable y `docker compose up -d` |
 | ☐ | RNF-07 Sin secretos en los registros | `Ver-Logs -Lineas 200` y `Ver-Trafico -Cantidad 200` | No aparece ninguna llave, firma, token ni valor del `.env` |
 
 ### H. Salida hacia el ERP (rol `egress`, puerto 8083)
@@ -190,8 +193,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 | Criterio | Por qué no está aquí | Cómo validarlo |
 |---|---|---|
 | CA-10 Sin SQS | La PoC registra directo en PostgreSQL (`edge.traffic_log`), no en SQS: decisión temporal | LocalStack o SQS real, apagándolo durante el tráfico |
-| CA-12 Reinicio sin PostgreSQL | Falta decidir: caché en disco o fallar de forma ordenada | Según lo que se decida en la revisión |
-| CA-13 Enmascarado en S3 | La PoC no guarda cuerpos | Revisar el objeto en S3 |
+| CA-13 Enmascarado en S3 | La PoC no guarda cuerpos. La función (`Enmascarado.cs`) ya está, con sus pruebas | Revisar el objeto en S3 |
 | CA-14 / CA-15 Carga y caída de réplica en AWS | Una laptop no representa producción | k6 o NBomber en AWS, con percentiles |
 | RNF-01 ≤ 10 ms p99 / RNF-02 ≤ 250 ms p99 | Igual que la anterior | Informe de carga |
 | CA-16 Aislamiento en métricas y trazas | Revisión, no prueba | Lista de verificación de la SPEC |
@@ -204,7 +206,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 
 El gateway está bien en local si se cumplen las cinco condiciones:
 
-1. `.\demo.ps1` da **60 OK, 0 con falla**, dos veces seguidas.
+1. `.\demo.ps1` da **66 OK, 0 con falla**, dos veces seguidas.
 2. Todas las casillas de la sección 3 están marcadas.
 3. En `Ver-Logs` no hay excepciones (`fail:` o `Exception`) durante las pruebas, salvo las esperadas cuando apagas Redis o PostgreSQL.
 4. Después de apagar y encender cada pieza, `Ver-Estado` vuelve a mostrar la misma `configVersion` en `gateway-a` y en `gateway-b`.

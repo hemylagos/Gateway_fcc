@@ -263,6 +263,11 @@ function Ver-Rutas {
             $s = $script:Http.GetStringAsync("http://localhost:$p/edge/status").GetAwaiter().GetResult() | ConvertFrom-Json
             Write-Host ("Réplica {0}: config v{1}, {2} rutas publicadas en YARP (republicadas en v{3})" -f $s.replica, $s.configVersion, $s.routes, $s.routesPublishedAtVersion) -ForegroundColor Green
             foreach ($e in @($s.excluded)) { if ($e) { Write-Host "   EXCLUIDA $($e.kind) '$($e.id)': $($e.error)" -ForegroundColor Yellow } }
+            if ($s.lastReload) {
+                $r = $s.lastReload
+                $color = if ($r.ok) { 'Green' } else { 'Red' }
+                Write-Host ("   Última recarga: {0}, v{1}, {2} ms, {3} excluidos, a las {4}" -f $(if ($r.ok) { 'ok' } else { "FALLÓ: $($s.lastReloadError)" }), $r.version, $r.durationMs, $r.excludedCount, $r.at) -ForegroundColor $color
+            }
         } catch { Write-Host "Réplica en puerto $p no responde" -ForegroundColor Red }
     }
 }

@@ -19,9 +19,16 @@ public sealed class JwtVerifier
     private readonly JsonWebTokenHandler _handler = new() { MapInboundClaims = false };
     private readonly TokenValidationParameters? _parameters;
     private readonly ConfigurationManager<OpenIdConnectConfiguration>? _oidc;
+    private readonly string? _metadataAddress;
+    private readonly HttpDocumentRetriever? _retriever;
+    private readonly ILogger<JwtVerifier> _logger;
+    private volatile int _llaves;
+    private volatile bool _stale;
+    private DateTimeOffset? _ultimaRevisionBuena;
 
     public JwtVerifier(IConfiguration configuration, ILogger<JwtVerifier> logger)
     {
+        _logger = logger;
         var issuer = configuration["Jwt:Issuer"];
         var audience = configuration["Jwt:Audience"];
         var authority = configuration["Jwt:Authority"];
@@ -49,10 +56,10 @@ public sealed class JwtVerifier
 
         if (!string.IsNullOrWhiteSpace(authority))
         {
+            _metadataAddress = authority.TrimEnd('/') + "/.well-known/openid-configuration";
+            _retriever = new HttpDocumentRetriever { RequireHttps = authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase) };
             _oidc = new ConfigurationManager<OpenIdConnectConfiguration>(
-                authority.TrimEnd('/') + "/.well-known/openid-configuration",
-                new OpenIdConnectConfigurationRetriever(),
-                new HttpDocumentRetriever { RequireHttps = authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase) });
+                _metadataAddress, new OpenIdConnectConfigurationRetriever(), _retriever);
             _parameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha256, SecurityAlgorithms.EcdsaSha256];
             logger.LogInformation("JWT con claves de {Authority}", authority);
         }
@@ -67,6 +74,51 @@ public sealed class JwtVerifier
     }
 
     public bool Configured => _parameters is not null;
+
+    /// <summary>true si las llaves vienen de Jwt:Authority (JWKS); false con la llave de desarrollo o sin JWT.</summary>
+    public bool UsaJwks => _oidc is not null;
+
+    /// <summary>Cuántas llaves tiene cargadas del JWKS. Con 0 y UsaJwks, /readyz responde 503 jwks_unavailable (FCC-07).</summary>
+    public int LlavesJwks => _llaves;
+
+    /// <summary>true si ya tenía llaves y la última revisión del JWKS falló: sigue con las que tiene.</summary>
+    public bool JwksStale => _stale;
+
+    public DateTimeOffset? UltimaRevisionBuena => _ultimaRevisionBuena;
+
+    /// <summary>
+    /// Pide los metadatos y el JWKS al servidor de identidad (CAMBIOS-GATEWAY-8, 3.7). Lo llama JwksMonitor cada cierto tiempo.
+    /// Si falla y ya había llaves, se queda con ellas y marca JwksStale; la validación de tokens sigue con su caché.
+    /// Devuelve true si la revisión salió bien.
+    /// </summary>
+    public async Task<bool> RevisarJwksAsync(CancellationToken ct)
+    {
+        if (_metadataAddress is null || _retriever is null) return true;
+        try
+        {
+            var config = await OpenIdConnectConfigurationRetriever.GetAsync(_metadataAddress, _retriever, ct);
+            if (config.SigningKeys.Count == 0) throw new InvalidOperationException("el JWKS no tiene llaves");
+            if (_stale || _llaves == 0)
+                _logger.LogInformation("JWKS disponible: {Llaves} llaves de {Address}", config.SigningKeys.Count, _metadataAddress);
+            _llaves = config.SigningKeys.Count;
+            _stale = false;
+            _ultimaRevisionBuena = DateTimeOffset.UtcNow;
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            if (_llaves > 0)
+            {
+                if (!_stale) _logger.LogWarning("JWKS no disponible ({Error}); se siguen usando las {Llaves} llaves cargadas", ex.Message, _llaves);
+                _stale = true;
+            }
+            else
+            {
+                _logger.LogWarning("JWKS no disponible ({Error}): sin llaves, /readyz responde 503", ex.Message);
+            }
+            return false;
+        }
+    }
 
     /// <summary>Valida "Authorization: Bearer ...". Devuelve el tenant y la credencial, o el error.</summary>
     public async Task<Verification> VerifyAsync(string? authorization, CancellationToken ct)

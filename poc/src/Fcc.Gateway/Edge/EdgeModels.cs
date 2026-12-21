@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Collections.Frozen;
 
 namespace Fcc.Gateway.Edge;
@@ -41,17 +42,32 @@ public sealed record OutboundConnection(
     Guid TenantId,
     string Conexion,
     Uri BaseUrl,
-    string AuthStrategy,            // api_key | bearer | basic | none
-    string AuthHeader,              // solo api_key
-    string? Secret,
+    string AuthStrategy,            // api_key | bearer | basic | none | oauth2_cc | hmac
+    string AuthHeader,              // api_key y hmac
+    string? Secret,                 // en oauth2_cc, el client_secret
     string[] AllowedHosts,
     int TimeoutMs,
     IReadOnlyDictionary<string, int> ContractTimeouts,
-    bool EsSistemaPrueba);
+    bool EsSistemaPrueba,
+    OAuth2Settings? OAuth2 = null,  // solo oauth2_cc
+    HmacSettings? Hmac = null);     // solo hmac
 
+/// <summary>oauth2_cc: dónde y con qué se pide el token. El client_secret es OutboundConnection.Secret.</summary>
+public sealed record OAuth2Settings(Uri TokenUrl, string ClientId, string? Scope, bool SecretEnFormulario);
+
+/// <summary>hmac: Header lleva Prefix + hex(HMAC-SHA256(secreto, timestamp + "." + cuerpo)); TimestampHeader, el timestamp.</summary>
+public sealed record HmacSettings(string Header, string TimestampHeader, string Prefix);
+
+/// <summary>auth_settings de edge.outbound_connection, tal como vienen en el JSON. Nunca trae el secreto.</summary>
 public sealed record OutboundAuthSettings
 {
-    public string Header { get; init; } = "X-Api-Key";
+    [JsonPropertyName("header")] public string? Header { get; init; }
+    [JsonPropertyName("token_url")] public string? TokenUrl { get; init; }
+    [JsonPropertyName("client_id")] public string? ClientId { get; init; }
+    [JsonPropertyName("scope")] public string? Scope { get; init; }
+    [JsonPropertyName("client_auth")] public string? ClientAuth { get; init; }      // basic (por defecto) | post
+    [JsonPropertyName("timestamp_header")] public string? TimestampHeader { get; init; }
+    [JsonPropertyName("prefix")] public string? Prefix { get; init; }
 }
 
 /// <summary>Clave con la que FCC llama a la salida (tabla edge.service_credential).</summary>

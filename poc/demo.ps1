@@ -305,6 +305,18 @@ Check "Ruta nueva activa en las dos réplicas en $ms ms, sin reinicio" ($okA -an
 $sa = (Send-Edge GET "$A/edge/status").Json
 Check 'La ruta inválida quedó excluida y reportada' (@($sa.excluded | Where-Object { $_.id -eq 'ruta-rota' }).Count -eq 1) ($sa.excluded | ConvertTo-Json -Compress)
 Check 'Las rutas anteriores siguen funcionando' ((Send-Edge GET "$LB/v1/x" $null @{ 'X-Api-Key' = $KeyA }).Status -eq 200)
+# Otra recarga con la ruta todavía rota: lastReload la cuenta y el aviso no se repite (CAMBIOS-GATEWAY-8, 3.1).
+$v0 = $sa.configVersion
+Psql "update edge.route set order_num = order_num where route_id = 'api-v2-preview';"
+$t1 = Get-Date
+do { Start-Sleep -Milliseconds 100; $sa = (Send-Edge GET "$A/edge/status").Json } while ($sa.configVersion -le $v0 -and ((Get-Date) - $t1).TotalSeconds -lt 5)
+$lr = $sa.lastReload
+Check 'lastReload: ok, con la versión nueva y los excluidos contados' ($lr.ok -eq $true -and $lr.version -gt $v0 -and $lr.version -eq $sa.configVersion -and $lr.excludedCount -eq @($sa.excluded).Count) ($lr | ConvertTo-Json -Compress)
+$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$since = $t0.AddSeconds(-5).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$avisos = @(docker compose logs --no-log-prefix --since $since gateway-a 2>$null | Select-String -SimpleMatch -CaseSensitive 'Excluido route/ruta-rota').Count
+$ErrorActionPreference = $old
+Check "La ruta inválida avisó una sola vez en dos recargas (avisos: $avisos)" ($avisos -eq 1)
 Psql "delete from edge.route where route_id in ('api-v2-preview','ruta-rota');"
 
 # ---------------------------------------------------------------------------
@@ -427,6 +439,31 @@ for ($i = 1; $i -le 20; $i++) {
 }
 Check 'Con una réplica apagada, 20 de 20 webhooks llegan por la otra' ($errors -eq 0) "errores: $errors"
 Compose start gateway-a
+
+# ---------------------------------------------------------------------------
+Section 'Arranque sin PostgreSQL (CA-12, CAMBIOS-GATEWAY-8)'
+# gateway-b arranca sin base: no tiene configuración y falla de forma ordenada, sin caché en disco.
+# gateway-a ya tenía configuración y sigue atendiendo con ella (CA-19).
+Compose stop postgres
+Compose restart gateway-b
+$deadline = (Get-Date).AddSeconds(30)
+do { Start-Sleep -Milliseconds 500; $h = Send-Edge GET "$B/healthz" } while ($h.Status -ne 200 -and (Get-Date) -lt $deadline)
+Check 'gateway-b sin PostgreSQL: /healthz 200, el proceso está vivo' ($h.Status -eq 200) "$($h.Status) $($h.Text)"
+$rz = Send-Edge GET "$B/readyz"
+Check 'gateway-b sin configuración: /readyz 503 no_config' ($rz.Status -eq 503 -and $rz.Json.status -eq 'no_config') "$($rz.Status) $($rz.Text)"
+$rv = Send-Edge GET "$B/v1/ping" $null @{ 'X-Api-Key' = $KeyA }
+$vals = $null; $errB = if ($rv.Headers -and $rv.Headers.TryGetValues('X-Fcc-Error', [ref]$vals)) { @($vals)[0] } else { '' }
+Check 'gateway-b: cualquier otra llamada da 503 con X-Fcc-Error: no_config, sin reenviar' ($rv.Status -eq 503 -and $errB -eq 'no_config' -and -not $rv.Json.backend) "$($rv.Status) $errB $($rv.Text)"
+Compose start postgres
+$deadline = (Get-Date).AddSeconds(60)
+$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+do { Start-Sleep -Milliseconds 250; docker compose exec -T postgres pg_isready -U postgres -d fcc 2>&1 | Out-Null; $listo = $LASTEXITCODE -eq 0 } while (-not $listo -and (Get-Date) -lt $deadline)
+$ErrorActionPreference = $old
+$t0 = Get-Date
+do { Start-Sleep -Milliseconds 250; $rz = Send-Edge GET "$B/readyz" } while ($rz.Status -ne 200 -and ((Get-Date) - $t0).TotalSeconds -lt 20)
+$ms = [int]((Get-Date) - $t0).TotalMilliseconds
+$rv = Send-Edge GET "$B/v1/ping" $null @{ 'X-Api-Key' = $KeyA }
+Check "Al volver PostgreSQL, gateway-b carga la configuración sola en $ms ms, sin reiniciar (meta <= 10000)" ($rz.Status -eq 200 -and $ms -le 10000 -and $rv.Status -eq 200) "$($rz.Status) $($rv.Status)"
 
 # Limpieza de los cambios de la demo
 Psql "update edge.inbound_connection set key_hashes = array[encode(sha256(convert_to('$HookKey1','UTF8')),'hex'), encode(sha256(convert_to('$HookKey2','UTF8')),'hex')] where connection_id = 'conn_apikey_a';"
