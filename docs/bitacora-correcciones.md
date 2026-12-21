@@ -49,7 +49,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-11 | 2026-12-21 | Estado de la última recarga y un aviso por elemento excluido (CA-18) | ✅ |
 | AV-12 | 2026-12-21 | Enmascarado de cuerpos y encabezados (CA-13) | ✅ (S3 en la fase de AWS) |
 | AV-13 | 2026-12-21 | Arranque sin PostgreSQL: falla de forma ordenada (CA-12) | ✅ |
-| AV-14 | 2026-12-21 | OpenTelemetry, *span link* y Jaeger (COR-06) | 🟡 (falta verlo en Jaeger) |
+| AV-14 | 2026-12-21 | OpenTelemetry, *span link* y Jaeger (COR-06) | ✅ (falta ver la pantalla de Jaeger, opcional) |
 | AV-15 | 2026-12-21 | Contrato de `edge.*` para FCC (FCC-04) | ✅ (documento; el código es de FCC) |
 | AV-16 | 2026-12-21 | `/readyz` revisa el JWKS (FCC-07) | ✅ (falta la identidad real de FCC) |
 | AV-17 | 2026-12-21 | OAuth2 (`oauth2_cc`) y HMAC hacia el ERP | ✅ (falta un ERP real con OAuth2) |
@@ -460,7 +460,7 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - **Pruebas que fallan si se quita lo que comprueban:** sin el link fallan 2; sin `SinPropagacion`, 6; con un propagador que escribe, 6; el filtro sin `url.query`, 3; sin `verify_token`, 1; dejando la consulta en `url.full`, 3; activado sin la variable, 1; la salida sin atributos, 1; la salida sin quitar la ruta, 2. Quitando solo el procesador del final, los `Enrich` lo cubren y las pruebas pasan: es una segunda defensa.
   - **Docker, aparte del stack de la demo:** entrada, salida, echo y PostgreSQL en contenedores temporales, exportando por OTLP a un receptor local que guardaba lo que llegaba. Llegaron spans de `fcc-gateway-ingress` y `fcc-gateway-egress` con `fcc.tenant_id`, `fcc.route_id` (`api-v1`, `erp-echo`) y `fcc.direction`; el span de `/v1/ping` tenía el link al `traceparent` de afuera; la salida siguió la traza de FCC y el ERP recibió otra. En lo exportado no aparecieron `verify_token`, el documento, `token=abc`, las claves ni ninguna consulta. La salida exportó `/salida/erp-echo` y `http://echo:8080`, sin la ruta.
   - **Falta:** verlo en Jaeger. La imagen no se descargó en esta revisión: se baja la primera vez que corras `docker compose --profile trazas up -d`.
-- **Estado:** 🟡 hasta verlo en Jaeger.
+- **Estado:** ✅ Todo lo que pide la 3.4 está hecho y probado: la exportación solo con `OTEL_EXPORTER_OTLP_ENDPOINT`, los atributos `fcc.*` sin la consulta, los encabezados ni los cuerpos, el *span link*, el servicio `jaeger` con el perfil `trazas` y las pruebas. La exportación se comprobó con un receptor OTLP local. **Pendiente, opcional:** abrir la interfaz de Jaeger con el stack de la demo (`OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317` en `.env`, `docker compose --profile trazas up -d` y http://localhost:16686). La 3.4 no lo pide; no se hizo porque hay que descargar la imagen de Jaeger.
 
 ### AV-15 · Contrato de `edge.*` para FCC (FCC-04)
 - **Problema:** FCC tiene que llenar las tablas de `edge.*` desde su administración, y no había un documento que dijera cuáles, qué columnas son obligatorias ni qué pasa si un dato está mal.
@@ -535,7 +535,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2. Al cerrar cada uno, se anota su entrada.
 | CA-18: estado de la última recarga | `lastReload` en `/edge/status` y un aviso por elemento excluido nuevo (`CAMBIOS-GATEWAY-8.md`, 3.1) | Nosotros | ✅ hecho en AV-11 |
 | CA-12: arranque sin PostgreSQL | Fallar de forma ordenada (`/readyz` 503 `no_config`), sin caché en disco, porque guardaría los secretos (3.2). Rubén lo confirmó | Nosotros | ✅ hecho en AV-13 |
 | CA-13: enmascarado | `Logging/Enmascarado.cs` con sus pruebas (3.3). S3 queda para la fase de AWS | Nosotros | ✅ hecho en AV-12 (S3, fase AWS) |
-| OpenTelemetry y *span link* (COR-06) | Exportación OTLP opcional, *span link* para el `traceparent` de afuera y Jaeger con el perfil `trazas` (3.4) | Nosotros | 🟡 hecho en AV-14, falta verlo en Jaeger |
+| OpenTelemetry y *span link* (COR-06) | Exportación OTLP opcional, *span link* para el `traceparent` de afuera y Jaeger con el perfil `trazas` (3.4) | Nosotros | ✅ hecho en AV-14; la vista en Jaeger queda pendiente (opcional) |
 | FCC lee `X-Fcc-Tenant-Status` y acepta `/webhooks/meta` | Fuera de este repositorio | FCC | ➡ FCC |
 | Nombre del claim de la empresa en el JWT | `Jwt:TenantClaim`, con `empresa_id` para FCC (3.5). Antes, confirmar con FCC el formato de `empresa_id`: hoy el gateway exige un GUID | Nosotros, después de que FCC confirme | ⏸ esperando a FCC |
 | FCC-04: `fcc.*` alimenta `edge.*` | `docs/contrato-edge-fcc.md` con lo que FCC tiene que llenar (3.6). El código es de FCC | Nosotros (documento), FCC (código) | ✅ documento (AV-15); ➡ FCC el código y el rol `fcc_edge_admin` |
