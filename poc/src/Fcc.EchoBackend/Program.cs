@@ -22,6 +22,9 @@ app.Map("/{**path}", async (HttpContext ctx) =>
         apiKeySha256 = ctx.Request.Headers["X-Api-Key"].ToString() is { Length: > 0 } k
             ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(k)))
             : null,
+        authorizationSha256 = ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a
+            ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(a)))
+            : null,
         fcc = ctx.Request.Headers
             .Where(h => h.Key.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(h => h.Key, h => h.Value.ToString()),

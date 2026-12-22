@@ -4,7 +4,7 @@
 # ningún secreto quede escrito en el repositorio.
 set -e
 
-for v in GATEWAY_DB_PASSWORD TRAFFIC_DB_PASSWORD DEMO_KEY_A DEMO_KEY_B HOOK_KEY_1 HOOK_KEY_2 SHOPIFY_SECRET_A GENERIC_SECRET_B FCC_SERVICE_KEY ERP_SIM_KEY; do
+for v in GATEWAY_DB_PASSWORD TRAFFIC_DB_PASSWORD FCC_EDGE_ADMIN_PASSWORD DEMO_KEY_A DEMO_KEY_B HOOK_KEY_1 HOOK_KEY_2 SHOPIFY_SECRET_A GENERIC_SECRET_B FCC_SERVICE_KEY ERP_SIM_KEY; do
   eval "val=\${$v:-}"
   if [ -z "$val" ]; then
     echo "init.sh: falta la variable $v (revisa el archivo .env)" >&2
@@ -33,6 +33,11 @@ psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POST
 # Salida con OAuth2 (client credentials) y HMAC (CAMBIOS-GATEWAY-8, 3.8).
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
   -f /fcc/004-salida-oauth2-hmac.sql
+
+# Rol con el que FCC guarda los negocios y las credenciales de sus conexiones (CAMBIOS-GATEWAY-10).
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
+  -v fcc_edge_admin_password="$FCC_EDGE_ADMIN_PASSWORD" \
+  -f /fcc/005-fcc-edge-admin.sql
 
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
   -v fcc_service_key="$FCC_SERVICE_KEY" \

@@ -42,6 +42,7 @@ services:
       # Solo los usa db/init.sh la primera vez que se crea la base
       GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD}
       TRAFFIC_DB_PASSWORD: ${TRAFFIC_DB_PASSWORD:?Falta TRAFFIC_DB_PASSWORD en .env}
+      FCC_EDGE_ADMIN_PASSWORD: ${FCC_EDGE_ADMIN_PASSWORD:?Falta FCC_EDGE_ADMIN_PASSWORD en .env (ejecuta .\crear-env.ps1)}
       DEMO_KEY_A: ${DEMO_KEY_A:?Falta DEMO_KEY_A en .env}
       DEMO_KEY_B: ${DEMO_KEY_B:?Falta DEMO_KEY_B en .env}
       HOOK_KEY_1: ${HOOK_KEY_1:?Falta HOOK_KEY_1 en .env}
@@ -56,6 +57,7 @@ services:
       - ./db/migraciones/002-traffic-log.sql:/fcc/002-traffic-log.sql:ro
       - ./db/migraciones/003-salida.sql:/fcc/003-salida.sql:ro
       - ./db/migraciones/004-salida-oauth2-hmac.sql:/fcc/004-salida-oauth2-hmac.sql:ro
+      - ./db/migraciones/005-fcc-edge-admin.sql:/fcc/005-fcc-edge-admin.sql:ro
       - ./db/salida-demo.sql:/fcc/salida-demo.sql:ro
     ports: ["127.0.0.1:${EDGE_DB_PORT:-55432}:5432"]   # solo esta máquina
     healthcheck:

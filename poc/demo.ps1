@@ -14,10 +14,10 @@ $B  = 'http://localhost:8082'
 . (Join-Path $PSScriptRoot 'env.ps1')
 $Secrets = Read-DotEnv
 # Sin estas claves docker compose no puede leer la configuración y la demo se cortaría a la mitad.
-$faltan = @('FCC_SERVICE_KEY', 'ERP_SIM_KEY') | Where-Object { -not $Secrets[$_] }
+$faltan = @('FCC_SERVICE_KEY', 'ERP_SIM_KEY', 'FCC_EDGE_ADMIN_PASSWORD') | Where-Object { -not $Secrets[$_] }
 if ($faltan) {
     Write-Host "Faltan en el .env: $($faltan -join ', ')." -ForegroundColor Red
-    Write-Host 'Ejecuta .\crear-env.ps1 (agrega las que falten sin cambiar las demás) y recrea la base:' -ForegroundColor Yellow
+    Write-Host 'Ejecuta .\crear-env.ps1 (agrega las que falten sin cambiar las demás). Luego sigue "Base creada antes del..." en el README, o recrea la base (borra sus datos):' -ForegroundColor Yellow
     Write-Host '  docker compose down -v; docker compose up -d --build' -ForegroundColor Yellow
     exit 1
 }
@@ -399,6 +399,64 @@ insert into edge.outbound_connection (tenant_id, conexion, base_url, auth_strate
     $ms = [int]((Get-Date) - $t0).TotalMilliseconds
     Check "Conexión nueva activa en $ms ms, sin reinicio (meta <= 5000)" ($ok -and $ms -le 5000)
     Psql "delete from edge.outbound_connection where conexion in ('metadatos', 'erp-nueva');"
+
+    # -----------------------------------------------------------------------
+    Section 'Credenciales que guarda FCC (rol fcc_edge_admin, CAMBIOS-GATEWAY-10)'
+    # Se conecta por la red de Docker (-h postgres): desde dentro del contenedor PostgreSQL no pide la contraseña.
+    function Psql-Fcc([string]$Sql) {
+        $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $salida = $Sql | docker compose exec -T postgres sh -c 'PGPASSWORD=$FCC_EDGE_ADMIN_PASSWORD psql -v ON_ERROR_STOP=1 -At -q -h postgres -U fcc_edge_admin -d fcc 2>&1'
+        $script:PsqlFccOk = $LASTEXITCODE -eq 0; $ErrorActionPreference = $old
+        return (@($salida) -join "`n")
+    }
+    # La clave va como parámetro (\bind), igual que debe hacerlo FCC.
+    function Guardar-Clave([string]$Clave) { return Psql-Fcc "select edge.guardar_credencial_salida(`$1, `$2, `$3) \bind $TenantA fcc-demo '$Clave' \g" }
+    function Hash-Bearer([string]$Clave) { return Hex ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("Bearer $Clave"))) }
+    # Llama hasta que se cumpla la condición: la recarga tarda menos de un segundo.
+    function Esperar-Salida([scriptblock]$Listo) {
+        $limite = (Get-Date).AddSeconds(10)
+        do { $r = Send-Edge GET "$OUT/salida/fcc-demo/api/x" $null (Salida-Headers); if (& $Listo $r) { break }; Start-Sleep -Milliseconds 100 } while ((Get-Date) -lt $limite)
+        return $r
+    }
+
+    # es_sistema_prueba solo lo pone el operador: el echo está en http:// y en una IP interna.
+    Psql @"
+select edge.borrar_conexion_salida('$TenantA', 'fcc-demo');
+insert into edge.outbound_connection (tenant_id, conexion, base_url, auth_strategy, allowed_hosts, es_sistema_prueba)
+  values ('$TenantA', 'fcc-demo', 'http://echo:8080', 'bearer', '{echo}', true);
+"@
+    $r = Esperar-Salida { param($x) $x.Status -eq 409 }
+    Check 'Conexión sin credencial -> 409 invalid_connection' ($r.Status -eq 409 -and (Header-Value $r 'X-Fcc-Error') -eq 'invalid_connection') "$($r.Status) $($r.Text)"
+
+    $clave1 = [guid]::NewGuid().ToString('N'); $clave2 = [guid]::NewGuid().ToString('N')
+    $err = Guardar-Clave $clave1
+    $r = Esperar-Salida { param($x) $x.Status -eq 200 }
+    Check 'FCC guarda la credencial y el ERP la recibe, sin reiniciar' ($r.Status -eq 200 -and $r.Json.authorizationSha256 -eq (Hash-Bearer $clave1)) "$($r.Status) $err"
+    $err = Guardar-Clave $clave2
+    $h2 = Hash-Bearer $clave2
+    $r = Esperar-Salida { param($x) $x.Json.authorizationSha256 -eq $h2 }
+    Check 'FCC cambia la credencial y el ERP recibe la nueva' ($r.Status -eq 200 -and $r.Json.authorizationSha256 -eq $h2) "$($r.Status) $err"
+
+    $err = Psql-Fcc 'select value from edge.dev_secret;'
+    Check 'FCC no puede leer las credenciales guardadas' (-not $script:PsqlFccOk -and $err -like '*permission denied for table dev_secret*') $(if ($script:PsqlFccOk) { 'pudo leerlas' } else { $err })
+
+    $err = Psql-Fcc "update edge.outbound_connection set base_url = 'http://echo:8080/otro' where tenant_id = '$TenantA' and conexion = 'fcc-demo';"
+    $r = Esperar-Salida { param($x) $x.Status -eq 409 }
+    Check 'Si FCC cambia el destino, la credencial se desconecta -> 409' ($r.Status -eq 409 -and $r.Json.error -eq 'invalid_connection') "$($r.Status) $err"
+    $err = Psql-Fcc "update edge.outbound_connection set active = false where tenant_id = '$TenantA' and conexion = 'fcc-demo';"
+    $r = Esperar-Salida { param($x) $x.Status -eq 404 }
+    Check 'Conexión desactivada -> 404 unknown_connection' ($r.Status -eq 404 -and $r.Json.error -eq 'unknown_connection') "$($r.Status) $err"
+
+    [void](Psql-Fcc "update edge.outbound_connection set active = true where tenant_id = '$TenantA' and conexion = 'fcc-demo';")
+    $err = Guardar-Clave $clave1
+    $r = Esperar-Salida { param($x) $x.Json.error -eq 'destination_blocked' }   # ya no es de prueba: http:// no se permite
+    $antes = $r.Json.error
+    $borrada = Psql-Fcc "select edge.borrar_conexion_salida('$TenantA', 'fcc-demo');"
+    $r = Esperar-Salida { param($x) $x.Status -eq 404 }
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $quedan = docker compose exec -T postgres psql -At -U postgres -d fcc -c "select count(*) from edge.dev_secret where secret_ref = 'fcc/$TenantA/fcc-demo'" 2>$null
+    $ErrorActionPreference = $old
+    Check 'FCC borra la conexión y su credencial -> 404 unknown_connection' ($antes -eq 'destination_blocked' -and $borrada -eq 't' -and $r.Status -eq 404 -and "$quedan".Trim() -eq '0') "antes: $antes, borrada: $borrada, $($r.Status), secretos: $quedan"
 }
 
 # ---------------------------------------------------------------------------

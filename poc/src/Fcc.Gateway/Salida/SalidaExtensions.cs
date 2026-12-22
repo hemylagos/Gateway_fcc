@@ -86,6 +86,11 @@ public static partial class SalidaExtensions
                 return (null, $"falta el secreto '{secretRef}'");
             if (strategy == "basic" && !secret.Contains(':'))
                 return (null, "el secreto de basic va como usuario:clave");
+            // Una clave pegada en una pantalla puede traer un salto de línea o una tilde. En un encabezado daba 500 o
+            // parecía que el ERP estaba caído. El error no dice el valor. hmac no entra: su llave admite cualquier byte.
+            if (strategy is "api_key" or "bearer" && secret.Any(ch => ch is < ' ' or > '~')
+                || strategy is "basic" or "oauth2_cc" && secret.Any(char.IsControl))
+                return (null, "la credencial tiene saltos de línea u otros caracteres que no se pueden enviar");
         }
 
         var header = settings.Header ?? (strategy == "hmac" ? "X-Signature" : "X-Api-Key");

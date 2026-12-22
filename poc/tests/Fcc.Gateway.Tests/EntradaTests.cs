@@ -25,6 +25,7 @@ public class EntradaTests : IAsyncLifetime
 {
     private const string AppSecret = "app-secret-de-prueba";
     private const int UnMiB = 1024 * 1024;
+    private const int TresMiB = 3 * UnMiB;      // límite de los webhooks de Meta (AV-21)
     private static readonly Guid Bien = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid ConError = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
@@ -94,6 +95,11 @@ public class EntradaTests : IAsyncLifetime
                 },
                 new RouteConfig
                 {
+                    RouteId = "hooks", ClusterId = "fcc", Match = new RouteMatch { Path = "/hooks/{connectionId}", Methods = ["POST"] },
+                    Metadata = new Dictionary<string, string> { ["auth_mode"] = "connection", ["route_family"] = "webhook" },
+                },
+                new RouteConfig
+                {
                     RouteId = "api", ClusterId = "fcc", Match = new RouteMatch { Path = "/api/{**rest}" },
                     Metadata = new Dictionary<string, string> { ["auth_mode"] = "none", ["route_family"] = "api" },
                 },
@@ -147,9 +153,9 @@ public class EntradaTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Un_cuerpo_de_mas_de_1_MiB_da_413_tambien_si_llega_por_partes(bool porPartes)
+    public async Task Un_webhook_de_Meta_de_mas_de_3_MiB_da_413_tambien_si_llega_por_partes(bool porPartes)
     {
-        var r = await WebhookAsync(Mensaje("bien", UnMiB + 1), porPartes);
+        var r = await WebhookAsync(Mensaje("bien", TresMiB + 1), porPartes);
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, r.StatusCode);
         var registro = await RegistroAsync();
@@ -157,13 +163,30 @@ public class EntradaTests : IAsyncLifetime
         Assert.Empty(_recibidas);
     }
 
-    [Fact]
-    public async Task Un_cuerpo_de_1_MiB_justo_por_partes_llega_completo_a_FCC()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_webhook_de_Meta_de_3_MiB_justos_llega_completo_a_FCC(bool porPartes)
     {
-        var r = await WebhookAsync(Mensaje("bien", UnMiB), porPartes: true);
+        var r = await WebhookAsync(Mensaje("bien", TresMiB), porPartes);
 
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
-        Assert.Equal(UnMiB, Assert.Single(_recibidas));
+        Assert.Equal(TresMiB, Assert.Single(_recibidas));
+    }
+
+    [Theory]
+    [InlineData(UnMiB, false, 404, "unknown_connection")]        // cabe: pasa a buscar la conexión, que aquí no existe
+    [InlineData(UnMiB + 1, false, 413, "body_too_large")]
+    [InlineData(UnMiB + 1, true, 413, "body_too_large")]
+    public async Task Los_demas_webhooks_siguen_con_el_limite_de_1_MiB(int largo, bool porPartes, int codigo, string error)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/hooks/x") { Content = new ByteArrayContent(new byte[largo]) };
+        req.Headers.TransferEncodingChunked = porPartes;
+
+        Assert.Equal(codigo, (int)(await _http.SendAsync(req)).StatusCode);
+        var registro = await RegistroAsync();
+        Assert.Equal((codigo, error), (registro.Status, registro.Error));
+        Assert.Empty(_recibidas);
     }
 
     [Fact]

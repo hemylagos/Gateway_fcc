@@ -50,7 +50,7 @@ Para que las pruebas automáticas funcionen sin cambios, la implementación real
 .\demo.ps1
 ```
 
-**Está bien si termina con:** `Resultado: 66 OK, 0 con falla`.
+**Está bien si termina con:** `Resultado: 73 OK, 0 con falla`.
 
 Si algo falla, la línea `[FALLA]` dice qué criterio no se cumple y qué respondió el gateway. Para revisarlo a mano, usa la sección 3.
 
@@ -69,7 +69,7 @@ cd poc
 dotnet test Fcc.Gateway.Poc.slnx
 ```
 
-**Está bien si termina con:** `Con error: 0`. Hoy son 264 pruebas: la entrada completa hacia un FCC falso (`EntradaTests.cs`), la validación de cada conexión de entrada (`ConexionesEntradaTests.cs`), los fallos de la salida (`SalidaFallosTests.cs`), Meta, HMAC y API key de conexiones, JWT (también con los claims de FCC, `empresa_id` y `sub`), rotación de llaves JWT, límite sin Redis, registro de tráfico, estado de la recarga (`RecargaTests.cs`), arranque sin PostgreSQL (`SinConfiguracionTests.cs`), enmascarado (`EnmascaradoTests.cs`), trazas (`TrazasTests.cs`), JWKS en `/readyz` (`JwksReadyTests.cs`), OAuth2 y HMAC hacia el ERP (`SalidaAuthTests.cs`) y la salida hacia el ERP (`SalidaTests.cs`, 80 casos, con la revisión de la ruta).
+**Está bien si termina con:** `Con error: 0`. Hoy son 285 pruebas: la entrada completa hacia un FCC falso (`EntradaTests.cs`), la validación de cada conexión de entrada (`ConexionesEntradaTests.cs`), los fallos de la salida (`SalidaFallosTests.cs`), Meta, HMAC y API key de conexiones, JWT (también con los claims de FCC, `empresa_id` y `sub`), rotación de llaves JWT, límite sin Redis, registro de tráfico, estado de la recarga (`RecargaTests.cs`), arranque sin PostgreSQL (`SinConfiguracionTests.cs`), enmascarado (`EnmascaradoTests.cs`), trazas (`TrazasTests.cs`), JWKS en `/readyz` (`JwksReadyTests.cs`), OAuth2 y HMAC hacia el ERP (`SalidaAuthTests.cs`) y la salida hacia el ERP (`SalidaTests.cs`, 80 casos, con la revisión de la ruta).
 
 ---
 
@@ -110,7 +110,7 @@ Marca cada casilla cuando obtengas el resultado esperado.
 | ☐ | CA-20 HMAC estilo Shopify | `Probar-Shopify` | `200` |
 | ☐ | CA-20 Cuerpo alterado | `Probar-Shopify -Alterar` | `401 invalid_signature` |
 | ☐ | CA-20 Firma vencida (más de 5 min) | `demo.ps1` | `401 stale_timestamp` |
-| ☐ | Cuerpo de más de 1 MiB | `Probar-CuerpoGrande` | `413 body_too_large` |
+| ☐ | Cuerpo de más de 1 MiB en `/hooks` (los de Meta admiten 3 MiB) | `Probar-CuerpoGrande` | `413 body_too_large` |
 
 ### C. Aislamiento entre clientes (multi-tenant)
 
@@ -174,6 +174,8 @@ En la demo, el ERP es el backend `echo` (conexión `erp-echo` del cliente A). Co
 | ☐ | La salida está arriba y separada | `Ver-Estado 8083` | `role: egress`, `outboundConnections` 1 o más, `serviceKeys: 1`, `circuitsOpen: 0` |
 | ☐ | Llamada correcta | `Probar-Salida` | `200`, `X-Fcc-Upstream-Status: 200`. El ERP recibió la ruta con su `?documento=...`, la credencial y **0** encabezados `X-Fcc-*` |
 | ☐ | El ERP dice "no existe" ≠ el negocio no tiene conexión | `Probar-Salida -Conexion no-existe` | `404` con `X-Fcc-Error: unknown_connection` y sin `X-Fcc-Upstream-Status` |
+| ☐ | FCC guarda, cambia y borra una credencial, y no puede leerla | `demo.ps1`, sección "Credenciales que guarda FCC" | Las 7 comprobaciones en `[OK]` |
+| ☐ | Conexión mal configurada ≠ conexión que no existe | `demo.ps1`, la misma sección | `409 invalid_connection` si falta la credencial; `404 unknown_connection` si no existe o está desactivada |
 | ☐ | Sin clave de servicio no se pasa | `Probar-Salida -Clave inventada` y `Probar-Salida -Clave $KeyA` | `401 invalid_service_key` las dos veces: la API key de un negocio no sirve aquí |
 | ☐ | Negocio suspendido | `Suspender-Cliente -Cliente A`, luego `Probar-Salida` | `403 tenant_suspended`. Después: `Suspender-Cliente -Cliente A -Reactivar` |
 | ☐ | Solo la salida atiende `/salida` | `Enviar GET 'http://localhost:8080/salida/erp-echo/x'` | `404`: la entrada no tiene salida |
@@ -206,7 +208,7 @@ Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" deb
 
 El gateway está bien en local si se cumplen las cinco condiciones:
 
-1. `.\demo.ps1` da **66 OK, 0 con falla**, dos veces seguidas.
+1. `.\demo.ps1` da **73 OK, 0 con falla**, dos veces seguidas.
 2. Todas las casillas de la sección 3 están marcadas.
 3. En `Ver-Logs` no hay excepciones (`fail:` o `Exception`) durante las pruebas, salvo las esperadas cuando apagas Redis o PostgreSQL.
 4. Después de apagar y encender cada pieza, `Ver-Estado` vuelve a mostrar la misma `configVersion` en `gateway-a` y en `gateway-b`.

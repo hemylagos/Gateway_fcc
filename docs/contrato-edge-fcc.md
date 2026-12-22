@@ -2,7 +2,7 @@
 
 El gateway no tiene base de datos propia de clientes. Lee el esquema `edge` de PostgreSQL y se actualiza solo cuando algo cambia (ADR-021 D5): cada cambio sube `edge.config_version` y avisa a las réplicas con `pg_notify`. Este documento dice qué tablas hay, quién escribe cada una, qué columnas son obligatorias y qué pasa si un dato está mal.
 
-**El código que llena las tablas es de FCC.** Aquí solo está el contrato. Fuente: `poc/db/init.sql` y `poc/db/migraciones/003-salida.sql`, revisados contra el código del gateway el 2026-12-21 (`CAMBIOS-GATEWAY-8.md`, 3.6).
+**El código que llena las tablas es de FCC.** Aquí solo está el contrato. Fuente: `poc/db/init.sql` y `poc/db/migraciones/` (`003` a `005`), revisados contra el código del gateway el 2026-12-21 (`CAMBIOS-GATEWAY-8.md`, 3.6).
 
 ## Resumen
 
@@ -12,8 +12,8 @@ El gateway no tiene base de datos propia de clientes. Lee el esquema `edge` de P
 | `channel_binding` | Qué número o cuenta de WhatsApp, Messenger o Instagram es de cada negocio | FCC, al conectar un canal | PostgreSQL lo rechaza; un mensaje de un número sin negocio recibe `200` y **no llega a FCC**: queda en `traffic_log` como `orphan_channel` |
 | `api_key` | Claves de la API pública (`/v1`) de cada negocio, como hash | FCC, al crear o revocar una clave | Una clave que no está da `401 invalid_credentials` |
 | `inbound_connection` | Webhooks de los sistemas del negocio hacia FCC (`/hooks/{id}`) | FCC, al configurar una integración | Se excluye esa conexión y aparece en `excluded` (ver abajo) |
-| `outbound_connection` | Conexiones de salida hacia el ERP, la tienda o el CRM del negocio | FCC, al configurar una integración | Se excluye esa conexión y aparece en `excluded` de `/edge/status` |
-| `dev_secret` | Secretos (solo en local; en AWS, Secrets Manager) | FCC en local; en AWS, Secrets Manager | Un secreto que falta excluye la conexión de salida, o la de entrada con `hmac`, que lo usa |
+| `outbound_connection` | Conexiones de salida hacia el ERP, la tienda o el CRM del negocio | FCC, al configurar una integración | Se excluye esa conexión, aparece en `excluded` de `/edge/status` y da `409 invalid_connection` |
+| `dev_secret` | Secretos (solo en local; en AWS, Secrets Manager) | FCC, solo con `edge.guardar_credencial_salida`; los demás, el operador | Un secreto que falta excluye la conexión de salida, o la de entrada con `hmac`, que lo usa |
 | `plan_limit` | Límites por plan y familia de tráfico | Operador (FCC-05: lista única de planes) | Un plan sin fila **no tiene límite**. Una fila con `window_seconds` en 0 o menos, o `permits` negativo, se excluye: tampoco hay límite |
 | `route` y `cluster` | Rutas de YARP y a dónde van | Operador. Un negocio nuevo **no** agrega rutas (ADR-021 D9) | Se excluye ese elemento y aparece en `excluded`, con un aviso en el registro (CA-18) |
 | `service_credential` | Clave con la que FCC llama a la salida (`X-Fcc-Service-Key`), como hash | Operador | Una clave que no está da `401 invalid_service_key` |
@@ -77,15 +77,17 @@ FCC genera la clave, se la muestra al negocio una sola vez y guarda solo el hash
 | `base_url` | Sí | `https://...`, sin usuario, sin `?` y sin `#` |
 | `auth_strategy` | Sí | `api_key`, `bearer`, `basic`, `oauth2_cc`, `hmac` o `none` (las dos nuevas, con la migración `004`) |
 | `auth_settings` | No (`{}`) | **Nunca el secreto.** `api_key`: `{"header": "X-Api-Key"}`. `oauth2_cc`: `{"token_url", "client_id", "scope", "client_auth"}` (`client_auth`: `basic`, por defecto, o `post`). `hmac`: `{"header", "timestamp_header", "prefix"}` (por defecto `X-Signature`, `X-Timestamp` y sin prefijo) |
-| `secret_ref` | Salvo `none` | Nombre del secreto. Para `basic`, el secreto es `usuario:clave`; para `oauth2_cc`, el `client_secret`; para `hmac`, la llave de la firma |
+| `secret_ref` | Salvo `none` | Nombre del secreto. **FCC no la escribe:** la pone `edge.guardar_credencial_salida` (`fcc/{negocio}/{conexion}`). Para `basic`, el secreto es `usuario:clave`; para `oauth2_cc`, el `client_secret`; para `hmac`, la llave de la firma |
 | `allowed_hosts` | Sí | Los hosts a los que se puede llamar. Al menos el de `base_url` |
 | `timeout_ms` | No (5000) | De 100 a 30 000 |
 | `timeouts_contrato` | No (`{}`) | Tiempo por contrato, p. ej. `{"productos": 8000}` |
-| `es_sistema_prueba` | No (`false`) | `true` solo para simuladores: permite `http://` e IP privadas |
+| `es_sistema_prueba` | No (`false`) | **Solo la pone el operador.** `true` solo para simuladores: permite `http://` e IP privadas |
 | `active` | No (`true`) | `false`: `404 unknown_connection` |
 
 **Qué valida el gateway:**
-- **Se excluye la conexión** (aparece en `excluded` y en el registro) si: `base_url` no es una URL `http(s)` o lleva usuario, `?` o `#`; `allowed_hosts` está vacío; falta el secreto; el secreto de `basic` no es `usuario:clave`; el encabezado de `api_key` o de `hmac` no es un nombre válido; `token_url` no es `http(s)` o lleva usuario, `?` o `#`; falta `client_id`; un tiempo está fuera de 100 a 30 000.
+- **`409 invalid_connection`: la conexión existe, pero está mal configurada** (aparece en `excluded` y en el registro, con el motivo) si: `base_url` no es una URL `http(s)` o lleva usuario, `?` o `#`; `allowed_hosts` está vacío; falta el secreto; el secreto de `basic` no es `usuario:clave`; la credencial tiene saltos de línea u otros caracteres que no se pueden enviar; el encabezado de `api_key` o de `hmac` no es un nombre válido; `token_url` no es `http(s)` o lleva usuario, `?` o `#`; falta `client_id`; un tiempo está fuera de 100 a 30 000. La respuesta no dice el motivo.
+- **`404 unknown_connection`** si el negocio no tiene esa conexión o está con `active = false`. La conexión mal configurada de otro negocio también da `404`: no se revela que existe.
+- **Un `409` del ERP no es este:** ese trae `X-Fcc-Upstream-Status` y no `X-Fcc-Error`.
 - **Se rechaza cada llamada** con `403 destination_blocked`, para que FCC vea la causa, si: es `http://` en una conexión que no es de prueba; el host no está en `allowed_hosts`; el destino es una IP interna o de metadatos. **`token_url` pasa por la misma revisión**: su host también tiene que estar en `allowed_hosts`.
 - **`502 token_unavailable`** si el servidor de tokens de `oauth2_cc` no responde o no da un token.
 - **`500 internal_error`** si falla el propio gateway. Como todo error del gateway, trae `X-Fcc-Error`, y el `traceId` sirve para buscarlo en el registro.
@@ -97,7 +99,7 @@ FCC genera la clave, se la muestra al negocio una sola vez y guarda solo el hash
 | `secret_ref` | Sí | El nombre que usan `secret_refs` y `secret_ref` (p. ej. `erp/farmacia-a`) |
 | `value` | Sí | El secreto |
 
-En AWS esta tabla no existe: el secreto va en Secrets Manager con el mismo nombre y el gateway lo lee de ahí. FCC no debería tener que leer los secretos de los ERP después de guardarlos.
+En AWS esta tabla no existe: el secreto va en Secrets Manager con el mismo nombre y el gateway lo lee de ahí. FCC no puede leer los secretos de los ERP después de guardarlos.
 
 ## Tablas del operador
 
@@ -117,35 +119,41 @@ La regla es la misma en todos los casos: **dos activas, se cambia el cliente, se
 | Webhook con API key (`inbound_connection.key_hashes`) | Agregar el hash nuevo al arreglo: quedan dos | El sistema del negocio cambia de clave | Quitar el hash viejo del arreglo |
 | Webhook con HMAC (`inbound_connection.secret_refs`) | Secreto nuevo y su nombre en el arreglo: quedan dos | El sistema del negocio firma con el nuevo | Quitar el nombre viejo y borrar el secreto |
 | Clave de servicio de FCC (`service_credential`) | Fila nueva con el hash nuevo | FCC cambia `X-Fcc-Service-Key` en todas sus instancias | `active = false` en la vieja |
-| Credencial del ERP (`outbound_connection.secret_ref`, incluido el `client_secret` de `oauth2_cc`) | Secreto nuevo con otro nombre. **El ERP tiene que aceptar las dos** mientras dura el cambio | Cambiar `secret_ref` al nombre nuevo: el gateway lo toma en menos de un segundo | Retirar la vieja en el ERP y borrar el secreto |
+| Credencial del ERP (incluido el `client_secret` de `oauth2_cc`) | Crear la nueva en el ERP. **El ERP tiene que aceptar las dos** mientras dura el cambio | `edge.guardar_credencial_salida` con la nueva: el gateway la toma en menos de un segundo | Retirar la vieja en el ERP |
 
 Cada paso es un cambio en la base: el gateway lo aplica solo, sin reiniciar, en todas las réplicas.
 
-## Propuesta: rol de escritura `fcc_edge_admin`
+## Rol de escritura `fcc_edge_admin`
 
-Hoy el gateway lee con `fcc_gateway_ro` (solo lectura) y escribe el registro con `fcc_gateway_log` (solo `insert` en `traffic_log`). FCC necesita un tercer rol para escribir la configuración de los negocios. **Es una propuesta: no está aplicada en `poc/db/`.**
+Con este rol FCC guarda los negocios, sus números y sus conexiones de salida (AV-22). Está en `poc/db/migraciones/005-fcc-edge-admin.sql`; la contraseña es `FCC_EDGE_ADMIN_PASSWORD` del `.env`.
+
+| Tabla | Qué puede hacer FCC |
+|---|---|
+| `tenant_edge`, `channel_binding` | Leer, crear y cambiar. No borrar: se suspende (`status`) o se desactiva (`active`) |
+| `outbound_connection` | Leer, crear y cambiar, menos `secret_ref` y `es_sistema_prueba`. Se borra con `edge.borrar_conexion_salida` |
+| `dev_secret` | Nada. La credencial se guarda con `edge.guardar_credencial_salida` y no se puede leer |
+| `api_key`, `inbound_connection` | Nada todavía: FCC aún no las usa |
+| `route`, `cluster`, `plan_limit`, `service_credential`, `traffic_log`, `config_version` | Nada: son del operador o del gateway |
+
+**Crear una conexión**, todo en una transacción corta, para que el gateway nunca la vea a medias:
 
 ```sql
-create role fcc_edge_admin login password :'fcc_edge_admin_password';
-grant usage on schema edge to fcc_edge_admin;
-
--- Lo que es de cada negocio.
-grant select, insert, update, delete on
-  edge.tenant_edge, edge.channel_binding, edge.api_key,
-  edge.inbound_connection, edge.outbound_connection
-  to fcc_edge_admin;
-
--- Solo en local: en AWS los secretos van a Secrets Manager.
-grant select, insert, update, delete on edge.dev_secret to fcc_edge_admin;
-
--- Nunca: traffic_log, route, cluster, plan_limit, service_credential ni config_version.
-
--- El trigger que sube la versión corre con los permisos de quien hace el cambio, y fcc_edge_admin no puede
--- escribir config_version. Se cambia para que corra con los permisos de su dueño.
-alter function edge.bump_version() security definer set search_path = edge, pg_temp;
+begin;
+insert into edge.outbound_connection (tenant_id, conexion, base_url, auth_strategy, auth_settings, allowed_hosts)
+values (:negocio, 'tickets', 'https://api.ejemplo.com', 'bearer', '{}', '{api.ejemplo.com}');
+select edge.guardar_credencial_salida(:negocio, 'tickets', :clave);
+commit;
 ```
 
-- **Por qué no `route`, `cluster` ni `plan_limit`:** un error ahí afecta a todos los negocios, no a uno. Los cambia operación.
-- **Por qué no `traffic_log`:** es el registro de lo que pasó; nadie fuera del gateway debería poder cambiarlo.
-- **Por qué `security definer`:** sin eso, un `insert` de FCC fallaría al subir la versión. La alternativa, dar `update` sobre `config_version`, dejaría a FCC cambiar la versión sin cambiar nada.
-- Lo decide Rubén con FCC.
+**Cambiar la credencial:** otra vez `edge.guardar_credencial_salida`. **Borrar la conexión y su credencial:** `select edge.borrar_conexion_salida(:negocio, 'tickets');` (`true` si existía).
+
+Lo que FCC tiene que tener en cuenta:
+
+- **La clave va siempre como parámetro** de la consulta, nunca escrita dentro del SQL. Si una llamada falla, PostgreSQL escribe el SQL en su registro; para este rol está apagado (`log_min_error_statement`), pero el parámetro es la protección principal. No enciendas `log_statement`, `log_min_duration_statement` ni `log_parameter_max_length_on_error` en esta base.
+- **Quita los espacios y saltos de línea de los extremos** antes de guardar la clave. Una clave `bearer` o `api_key` solo admite caracteres ASCII visibles y espacios; `basic` y `oauth2_cc` no admiten saltos de línea. Si no, la conexión queda en `409 invalid_connection`.
+- **Si cambia `base_url`, `allowed_hosts`, `auth_strategy` o `auth_settings`, la credencial se desconecta** y hay que escribirla de nuevo. Así nadie puede apuntar la conexión a su propio servidor y recibir la clave. La pantalla debe avisarlo.
+- **Ese cambio también quita `es_sistema_prueba`.** Una conexión a un simulador local (`http://` o IP interna) queda en `403 destination_blocked` hasta que el operador la marque otra vez.
+- **La clave desconectada sigue guardada** hasta que se escriba otra o se borre la conexión.
+- **En AWS**, las dos funciones son el único punto que cambia: guardarán en Secrets Manager.
+
+**Por qué no puede leer `dev_secret`:** si alguien entra a FCC, no se lleva las claves de todos los negocios. **Por qué `bump_version` es `security definer`:** el trigger sube `config_version`, una tabla que FCC no puede escribir.

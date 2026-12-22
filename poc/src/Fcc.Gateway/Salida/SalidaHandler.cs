@@ -119,7 +119,10 @@ public sealed class SalidaHandler(
             // 3. Conexión del negocio.
             if (!data.Outbound.TryGetValue(EdgeData.OutboundKey(tid, conexion), out var connection))
             {
-                await Fail(404, "unknown_connection");
+                // Existe pero está mal configurada (p. ej. falta la credencial). El motivo no va en la respuesta:
+                // está en /edge/status y en el registro. La llave lleva el negocio: la de otro sigue dando 404.
+                if (data.OutboundInvalidas.Contains(EdgeData.OutboundKey(tid, conexion))) await Fail(409, "invalid_connection");
+                else await Fail(404, "unknown_connection");
                 return;
             }
 

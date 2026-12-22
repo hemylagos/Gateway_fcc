@@ -98,7 +98,8 @@ public sealed class EdgeData
         FrozenDictionary<string, ApiCredential> apiKeys,
         FrozenDictionary<string, PlanLimit> limits,
         FrozenDictionary<string, OutboundConnection>? outbound = null,
-        FrozenDictionary<string, ServiceCredential>? serviceKeys = null)
+        FrozenDictionary<string, ServiceCredential>? serviceKeys = null,
+        FrozenSet<string>? outboundInvalidas = null)
     {
         Version = version;
         Tenants = tenants;
@@ -108,6 +109,7 @@ public sealed class EdgeData
         Limits = limits;
         Outbound = outbound ?? FrozenDictionary<string, OutboundConnection>.Empty;
         ServiceKeys = serviceKeys ?? FrozenDictionary<string, ServiceCredential>.Empty;
+        OutboundInvalidas = outboundInvalidas ?? FrozenSet<string>.Empty;
     }
 
     public long Version { get; }
@@ -123,6 +125,11 @@ public sealed class EdgeData
     public FrozenDictionary<string, OutboundConnection> Outbound { get; }
     /// <summary>Solo con el rol de salida. Clave: hash SHA-256 hex de la clave de servicio.</summary>
     public FrozenDictionary<string, ServiceCredential> ServiceKeys { get; }
+    /// <summary>
+    /// Conexiones de salida activas pero mal configuradas, p. ej. sin credencial: 409 invalid_connection. Misma clave que
+    /// Outbound. Va en la misma foto: con state.Excluded, una llamada en plena recarga podía ver una lista de otra versión.
+    /// </summary>
+    public FrozenSet<string> OutboundInvalidas { get; }
 
     /// <summary>id_type de una cuenta: WABA en WhatsApp, página en Messenger, cuenta en Instagram.</summary>
     public const string Account = "account";

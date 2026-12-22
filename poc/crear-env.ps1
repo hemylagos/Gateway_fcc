@@ -30,7 +30,7 @@ if (Test-Path $destino) {
     foreach ($n in $nuevas) { $texto += "$n=$(New-Secreto)`n" }
     [IO.File]::WriteAllText($destino, $texto, (New-Object Text.UTF8Encoding $false))
     Write-Host "Agregadas al .env, con valores aleatorios: $($nuevas -join ', ')" -ForegroundColor Green
-    Write-Host 'Los valores que ya tenías no cambiaron. Para que la base las use: docker compose down -v; docker compose up -d --build' -ForegroundColor Yellow
+    Write-Host 'Los valores que ya tenías no cambiaron. Para que una base ya creada las use, ver "Base creada antes del..." en el README. O recréala, y se borran sus datos: docker compose down -v; docker compose up -d --build' -ForegroundColor Yellow
     return
 }
 

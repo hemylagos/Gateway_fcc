@@ -35,7 +35,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-21 (`CAMBIOS-GATEWAY-9.md`):** el gateway puede leer el token de FCC: `JWT_TENANT_CLAIM=empresa_id` y `JWT_CREDENTIAL_CLAIMS=client_id,sub` en el `.env` (AV-19). Sin nada, queda como siempre (`tenant_id` y `client_id`). Lo que hay que poner para FCC está en `db/locales/fcc-local.sql`; con eso activo, la parte de JWT de la demo falla. `dotnet test` tenía 220 pruebas.
 
-**Actualización 2026-12-22 (revisión de la entrada y la salida, AV-20):** una conexión de `/hooks` o un límite de plan mal cargado se excluye solo, sin frenar la recarga de los demás negocios. Los errores internos quedan en el registro con su código real, y cuando el ERP no responde el registro dice por qué. Todo `/webhooks` usa el límite por IP de Meta. `dotnet test` tiene **264 pruebas**.
+**Actualización 2026-12-22 (revisión de la entrada y la salida, AV-20):** una conexión de `/hooks` o un límite de plan mal cargado se excluye solo, sin frenar la recarga de los demás negocios. Los errores internos quedan en el registro con su código real, y cuando el ERP no responde el registro dice por qué. Todo `/webhooks` usa el límite por IP de Meta. `dotnet test` tenía 264 pruebas.
+
+**Actualización 2026-12-22 (`CAMBIOS-GATEWAY-10.md`):** FCC guarda la credencial de cada negocio con el rol `fcc_edge_admin` y no puede volver a leerla (AV-22). Una conexión que existe pero está mal configurada responde `409 invalid_connection`, y no `404` (AV-23). Los webhooks de Meta admiten hasta 3 MiB (AV-21). La demo tiene 73 comprobaciones y `dotnet test`, **285 pruebas**. Detalle en el [contrato](../docs/contrato-edge-fcc.md).
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -45,7 +47,7 @@ Son mediciones en una sola máquina con Docker Desktop; no reemplazan la prueba 
 
 Requisitos: Docker Desktop corriendo.
 
-**Secretos.** Ningún secreto está escrito en el repositorio. Las claves de PostgreSQL, el app secret y el verify token de Meta, las API keys de prueba y los secretos HMAC se leen de un archivo `.env` que **no se sube a git** (está en `.gitignore`). `.env.example` es la plantilla. La primera vez, genera el tuyo con valores aleatorios. Si ya tienes un `.env` de antes, el mismo script le agrega las variables nuevas (`TRAFFIC_DB_PASSWORD`, `FCC_SERVICE_KEY`, `ERP_SIM_KEY`) sin cambiar las que ya tienes; sin ellas `docker compose` no arranca:
+**Secretos.** Ningún secreto está escrito en el repositorio. Las claves de PostgreSQL, el app secret y el verify token de Meta, las API keys de prueba y los secretos HMAC se leen de un archivo `.env` que **no se sube a git** (está en `.gitignore`). `.env.example` es la plantilla. La primera vez, genera el tuyo con valores aleatorios. Si ya tienes un `.env` de antes, el mismo script le agrega las variables nuevas (`TRAFFIC_DB_PASSWORD`, `FCC_EDGE_ADMIN_PASSWORD`, `FCC_SERVICE_KEY`, `ERP_SIM_KEY`) sin cambiar las que ya tienes; sin ellas `docker compose` no arranca:
 
 ```powershell
 cd poc
@@ -120,6 +122,16 @@ Get-Content db\migraciones\003-salida.sql -Raw | docker compose exec -T postgres
 Get-Content db\migraciones\004-salida-oauth2-hmac.sql -Raw | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d fcc
 ```
 
+**Base creada antes del 2026-12-22.** Crea el rol `fcc_edge_admin` y las funciones con las que FCC guarda credenciales (AV-22). No borra datos y se puede correr más de una vez. Primero agrega la contraseña al `.env` y recrea los contenedores, para que PostgreSQL la reciba (los datos se conservan):
+
+```powershell
+.\crear-env.ps1
+docker compose up -d --build
+docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U postgres -d fcc -v fcc_edge_admin_password=$FCC_EDGE_ADMIN_PASSWORD -f /fcc/005-fcc-edge-admin.sql'
+```
+
+El archivo se lee dentro del contenedor, y no con `Get-Content`, porque Windows PowerShell 5.1 daña las tildes de los mensajes.
+
 Ver el tráfico: cada llamada queda en `edge.traffic_log` (por partición diaria, se guardan 7 días). Con las pruebas manuales cargadas, `Ver-Trafico` muestra las últimas. El registro de la aplicación (errores, avisos) sigue en la consola:
 
 ```powershell
@@ -150,7 +162,7 @@ src/Fcc.Gateway/
 src/Fcc.EchoBackend/                hace de ingesta, de API y de ERP en la demo: devuelve lo que recibió (de la credencial, solo su hash)
 db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
 db/init.sh                          pasa los secretos del .env a init.sql al crear la base
-db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida; 004: oauth2_cc y hmac)
+db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida; 004: oauth2_cc y hmac; 005: rol fcc_edge_admin y credenciales)
 db/salida-demo.sql                  clave de servicio de FCC (hash) y conexión erp-echo de la demo; lo corre init.sh
 db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180) y la conexión erp al simulador de ERP (5182)
 tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)

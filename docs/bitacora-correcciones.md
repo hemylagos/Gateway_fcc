@@ -2,9 +2,9 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`) y `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19 y con AV-20 volvió a pasar dos veces seguidas: **66 de 66**. `dotnet test Fcc.Gateway.Poc.slnx`: **264 de 264** (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20), sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`) y `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. `dotnet test Fcc.Gateway.Poc.slnx`: **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23), sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -56,6 +56,9 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-18 | 2026-12-21 | nginx vuelve a resolver las IP de los gateways | ✅ |
 | AV-19 | 2026-12-21 | El JWT de FCC: `empresa_id` y `sub` (3.5) | ✅ (falta probar con un token real de FCC) |
 | AV-20 | 2026-12-22 | Siete fallos encontrados al revisar la entrada y la salida | ✅ |
+| AV-21 | 2026-12-22 | Webhooks de Meta de hasta 3 MiB | ✅ |
+| AV-22 | 2026-12-22 | Rol `fcc_edge_admin`: FCC guarda credenciales sin poder leerlas | ✅ |
+| AV-23 | 2026-12-22 | `409 invalid_connection`: conexión mal configurada | ✅ |
 
 ---
 
@@ -581,6 +584,50 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
   - **Demo:** pasó dos veces seguidas, 66 de 66 (2026-12-22).
 - **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-22).
 
+### AV-21 · Webhooks de Meta de hasta 3 MiB
+- **Problema:** Meta avisa que un envío de WhatsApp puede pesar [hasta 3 MB](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview), y la entrada rechazaba los de más de 1 MiB con `413`. Meta reintenta el mismo envío durante 7 días como máximo y luego lo descarta: esos mensajes se perdían.
+- **Causa:** SPEC-008 fijaba 1 MiB para todo. Había dos límites: el del gateway y el de nginx, que sin configurar corta en 1 MB antes de llegar al gateway.
+- **Corrección:** 3 MiB solo para los webhooks de Meta, en los dos sitios. `/hooks` sigue en 1 MiB en el gateway, y en nginx todo lo que no es `/webhooks/` sigue en 1 MB. SPEC-008 (RF-03, pruebas y riesgos) quedó igual que el código.
+- **A tener en cuenta:**
+  - Los dos límites se cambian juntos: `MaxMetaBodyBytes` en `EdgeMiddleware.cs` y `client_max_body_size` en `nginx.conf`.
+  - FCC también debe aceptar 3 MiB en su webhook, y en AWS el WAF no debe bloquear esos cuerpos por tamaño.
+  - El cuerpo se lee en memoria antes de comprobar la firma. Con 3 MiB, un pico ocupa hasta el triple: hay que medirlo en las pruebas de carga.
+- **Archivos:** `poc/src/Fcc.Gateway/Pipeline/EdgeMiddleware.cs`, `poc/nginx.conf`, `poc/tests/Fcc.Gateway.Tests/EntradaTests.cs` y `docs/specs/SPEC-008-gateway-entrada.md`. Sin migraciones ni variables nuevas.
+- **Verificación:**
+  - `dotnet test`: **268 de 268**. Un envío de Meta de 3 MiB llega completo a FCC y uno de un byte más da `413`, de una vez o por partes. En `/hooks`, 1 MiB pasa y un byte más da `413`.
+  - Con `nginx.conf` en un contenedor aparte: `/webhooks/meta` y `/webhooks/whatsapp` pasan con 3 MiB y dan `413` con un byte más; `/hooks` y `/v1` dan `413` por encima de 1 MiB; `/edge` sigue en 404 y los encabezados siguen llegando.
+  - **Demo:** pasó dos veces seguidas, 66 de 66 (2026-12-22). No envía un cuerpo de 3 MiB: eso lo cubren las pruebas de arriba.
+- **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-22).
+
+## Avance 10: `CAMBIOS-GATEWAY-10.md`
+El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el límite de 3 MiB: quedaron como AV-22 y AV-23.
+
+### AV-22 · Rol `fcc_edge_admin`: FCC guarda credenciales sin poder leerlas
+- **Problema:** cada negocio va a conectar sus sistemas desde una pantalla de FCC, y no había forma de que FCC guardara la clave.
+- **Corrección:** `005-fcc-edge-admin.sql`, con el SQL del documento. FCC escribe negocios, números y conexiones, guarda la credencial con `edge.guardar_credencial_salida` y la borra con `edge.borrar_conexion_salida`. Si cambia el destino o la autenticación, la credencial se desconecta.
+- **Ajustes al documento, encontrados al probarlo:**
+  1. **La clave podía quedar en el registro de PostgreSQL** con la configuración por defecto: si la función falla y la clave va escrita en el SQL, `log_min_error_statement` guarda la sentencia completa. El rol la tiene en `panic`, y FCC no puede cambiarlo. El contrato pide mandarla siempre como parámetro.
+  2. **La migración se corre con `-f` dentro del contenedor.** Con `Get-Content |`, como las anteriores, Windows PowerShell 5.1 dañaba las tildes de los mensajes y la base ya creada no quedaba igual que una nueva.
+  3. **La demo se conecta por la red de Docker** (`-h postgres`): desde dentro del contenedor PostgreSQL no pide la contraseña y no se probaría.
+- **A tener en cuenta:** `docker compose` no arranca sin `FCC_EDGE_ADMIN_PASSWORD` en el `.env`; la agrega `crear-env.ps1`. Lo que debe saber FCC está en `docs/contrato-edge-fcc.md`.
+- **Archivos:** `poc/db/migraciones/005-fcc-edge-admin.sql`, `poc/db/init.sh`, `poc/docker-compose.yml`, `poc/.env.example`, `poc/crear-env.ps1`, `poc/demo.ps1`, `poc/src/Fcc.EchoBackend/Program.cs` (devuelve el hash de `Authorization`), `poc/README.md` y `docs/contrato-edge-fcc.md`.
+- **Verificación:** en una copia aislada del stack, con una base creada con `e9561e4`:
+  - La migración corre dos veces, conserva los datos, y el esquema (`pg_dump -s`) es idéntico al de una base nueva.
+  - La demo pasó dos veces seguidas, **73 de 73**, con 7 comprobaciones nuevas.
+  - Como `fcc_edge_admin`, da `permission denied` leer o escribir `dev_secret`, cambiar `secret_ref` o `es_sistema_prueba`, borrar directo y tocar las tablas del operador. Con una contraseña incorrecta no entra.
+  - Ninguna clave en los registros de PostgreSQL ni de los gateways, tampoco cuando la función falla.
+- **Estado:** ✅ La demo pasó dos veces seguidas en el stack con 73 de 73 (2026-12-22).
+
+### AV-23 · `409 invalid_connection`: conexión mal configurada
+- **Problema:** una conexión sin credencial daba `404 unknown_connection`, como si no existiera. Con AV-22 pasaría cada vez que alguien cambie el destino.
+- **Corrección:** si la conexión está activa pero mal configurada, `409` con `X-Fcc-Error: invalid_connection`, sin el motivo. Las que no existen, las desactivadas y las de otro negocio siguen en `404`.
+- **Ajustes al documento:**
+  1. **La lista va dentro de `EdgeData`** (`OutboundInvalidas`), no en `state.Excluded`: los dos se cambian por separado, y una llamada en plena recarga podía ver una lista de otra versión.
+  2. **Una credencial que no se puede enviar también da `409`.** Una clave pegada con un salto de línea daba `500 internal_error`, y una con tilde, `502 upstream_unreachable`, como si el ERP estuviera caído.
+- **Archivos:** `Edge/EdgeModels.cs`, `Edge/EdgeConfigLoader.cs`, `Salida/SalidaHandler.cs` y `Salida/SalidaExtensions.cs` (en `poc/src/Fcc.Gateway/`). Pruebas: `SalidaConexionInvalidaTests.cs`.
+- **Verificación:** 17 casos nuevos; `dotnet test`: **285 de 285**. Se metieron 4 errores a propósito en copias y las pruebas detectaron los 4. Con PostgreSQL y el gateway corriendo, una clave con salto de línea dio `409` y su motivo salió en `/edge/status`, sin la clave.
+- **Estado:** ✅ La demo pasó dos veces seguidas en el stack con 73 de 73 (2026-12-22).
+
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
@@ -594,7 +641,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 | FCC lee `X-Fcc-Tenant-Status` y acepta `/webhooks/meta` | Fuera de este repositorio | FCC | ➡ FCC |
 | Nombre del claim de la empresa en el JWT | `Jwt:TenantClaim` con `empresa_id` y `Jwt:CredentialClaims` con `client_id,sub` para FCC (3.5). FCC confirmó que `empresa_id` es un GUID | Nosotros | ✅ hecho en AV-19 |
 | Firma de los tokens de FCC en producción | Que FCC firme con RS256 o ES256 y publique su JWKS, para que el gateway no tenga la llave de FCC (`Jwt__Authority`, ya hecho en AV-16) | Rubén, con FCC | ⏸ decisión pendiente de Rubén |
-| FCC-04: `fcc.*` alimenta `edge.*` | `docs/contrato-edge-fcc.md` con lo que FCC tiene que llenar (3.6). El código es de FCC | Nosotros (documento), FCC (código) | ✅ documento (AV-15); ➡ FCC el código y el rol `fcc_edge_admin` |
+| FCC-04: `fcc.*` alimenta `edge.*` | `docs/contrato-edge-fcc.md` con lo que FCC tiene que llenar (3.6). El código es de FCC | Nosotros (documento), FCC (código) | ✅ documento (AV-15); ✅ rol `fcc_edge_admin` (AV-22); ➡ FCC el código |
 | FCC-05: lista única de planes | Esperar los códigos de plan. Después son solo datos | Rubén | ⏸ esperando a Rubén |
 | FCC-06: `/api` y `/hubs` | Ya está en `fcc-local.sql` | — | ✅ |
 | `/readyz` revisa el JWKS (FCC-07) | `jwks_unavailable` y `jwksStale` (3.7). La prueba contra la identidad real, cuando FCC publique su JWKS | Nosotros | ✅ hecho en AV-16; ⏸ falta la identidad real |
@@ -607,7 +654,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-21 · Título corto
+### AV-24 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

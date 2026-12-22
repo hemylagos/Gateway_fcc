@@ -275,12 +275,19 @@ public sealed class EdgeConfigLoader(
         }
 
         var outbound = new Dictionary<string, OutboundConnection>();
+        var outboundInvalidas = new HashSet<string>();
         foreach (var o in outboundRows)
         {
             var (connection, error) = Salida.SalidaExtensions.Build(o.Tenant, o.Conexion, o.BaseUrl, o.Strategy, o.Settings,
                 o.SecretRef, o.Hosts, o.TimeoutMs, o.ContractTimeouts, o.Prueba, secrets);
-            if (connection is null) excluded.Add(new ExcludedItem("outbound_connection", $"{o.Tenant}/{o.Conexion}", error!));
-            else outbound[EdgeData.OutboundKey(o.Tenant, o.Conexion)] = connection;
+            var llave = EdgeData.OutboundKey(o.Tenant, o.Conexion);
+            if (connection is not null)
+            {
+                outbound[llave] = connection;
+                continue;
+            }
+            outboundInvalidas.Add(llave);
+            excluded.Add(new ExcludedItem("outbound_connection", $"{o.Tenant}/{o.Conexion}", error!));
         }
 
         AvisarExcluidos(logger, state.Excluded, excluded);
@@ -296,7 +303,8 @@ public sealed class EdgeConfigLoader(
             apiKeys.ToFrozenDictionary(),
             limits.ToFrozenDictionary(),
             outbound.ToFrozenDictionary(),
-            serviceKeys.ToFrozenDictionary()), excluded, marcarCargada: false);
+            serviceKeys.ToFrozenDictionary(),
+            outboundInvalidas.ToFrozenSet()), excluded, marcarCargada: false);
 
         var fingerprint = Fingerprint(routes, clusters);
         var routesChanged = fingerprint != _routeFingerprint;

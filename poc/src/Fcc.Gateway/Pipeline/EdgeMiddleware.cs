@@ -24,6 +24,9 @@ public sealed class EdgeMiddleware(
     ILogger<EdgeMiddleware> logger)
 {
     private const int MaxBodyBytes = 1024 * 1024;
+    // Meta junta varios avisos en un envío de hasta 3 MB. Con un 413 lo reintentaría igual hasta descartarlo (AV-21).
+    // nginx.conf tiene el mismo límite para /webhooks/: se cambian juntos.
+    private const int MaxMetaBodyBytes = 3 * 1024 * 1024;
 
     public async Task InvokeAsync(HttpContext ctx)
     {
@@ -48,7 +51,7 @@ public sealed class EdgeMiddleware(
             byte[] body = [];
             if (authMode is "meta_signature" or "connection")
             {
-                var read = await ReadBodyAsync(ctx);
+                var read = await ReadBodyAsync(ctx, authMode == "meta_signature" ? MaxMetaBodyBytes : MaxBodyBytes);
                 if (read is null)
                 {
                     verification = Verification.Fail(413, "body_too_large");
@@ -155,17 +158,17 @@ public sealed class EdgeMiddleware(
         }
     }
 
-    private static async Task<byte[]?> ReadBodyAsync(HttpContext ctx)
+    private static async Task<byte[]?> ReadBodyAsync(HttpContext ctx, int maxBytes)
     {
-        if (ctx.Request.ContentLength > MaxBodyBytes) return null;
+        if (ctx.Request.ContentLength > maxBytes) return null;
         var buffer = new byte[16 * 1024];
         // Un bloque más que el máximo: así el exceso se ve aquí (413) y no como una excepción del búfer (500).
-        ctx.Request.EnableBuffering(bufferThreshold: 64 * 1024, bufferLimit: MaxBodyBytes + buffer.Length);
+        ctx.Request.EnableBuffering(bufferThreshold: 64 * 1024, bufferLimit: maxBytes + buffer.Length);
         using var ms = new MemoryStream();
         int n;
         while ((n = await ctx.Request.Body.ReadAsync(buffer, ctx.RequestAborted)) > 0)
         {
-            if (ms.Length + n > MaxBodyBytes) return null;
+            if (ms.Length + n > maxBytes) return null;
             ms.Write(buffer, 0, n);
         }
         ctx.Request.Body.Position = 0;           // YARP reenvía el mismo cuerpo

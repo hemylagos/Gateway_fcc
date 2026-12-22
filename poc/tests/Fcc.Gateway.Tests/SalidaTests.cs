@@ -576,6 +576,7 @@ public partial class SalidaTests
         public int ConexionesAlErp => Volatile.Read(ref _conexiones);
         public Func<HttpContext, int, Task> Responder { get; set; } = (ctx, _) => ctx.Response.WriteAsync("ok");
         public TrafficLog Log { get; private set; } = null!;
+        public EdgeState Estado { get; private set; } = null!;
 
         public static async Task<Escenario> CrearAsync(Action<Dictionary<string, string?>>? config = null,
             Action<IServiceCollection, IConfiguration>? servicios = null)
@@ -631,6 +632,7 @@ public partial class SalidaTests
             gw.Configuration.AddInMemoryCollection(settings);
             var state = new EdgeState { Replica = "prueba" };
             state.Swap(Datos(erpPort, tokenPort), []);
+            e.Estado = state;
             gw.Services.AddSingleton(state);
             gw.Services.AddSingleton<TrafficLog>();
             gw.Services.AddSalida(gw.Configuration);

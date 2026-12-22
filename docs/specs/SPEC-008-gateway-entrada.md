@@ -92,7 +92,7 @@ Y debe correr con 2 réplicas o más en zonas distintas, sin perder tráfico si 
 ### RF-03 · Tenant por canal (webhook de Meta)
 - `GET /webhooks/meta`: si `hub.mode=subscribe` y `hub.verify_token` coincide con el configurado, responde `hub.challenge` en texto plano; si no → **403**.
 - `POST /webhooks/meta`:
-  1. Lee el cuerpo crudo (máximo 1 MiB; si es mayor → **413**).
+  1. Lee el cuerpo crudo (máximo 3 MiB, porque Meta envía hasta 3 MB; si es mayor → **413**).
   2. Valida `X-Hub-Signature-256` = HMAC-SHA256(app secret, cuerpo crudo), con comparación en tiempo constante. Si falla → **401**, se registra y no se reenvía.
   3. Lee solo `object` y `entry[].id` y resuelve `entry[].id` → `edge.channel_binding` → `tenant_id`.
   4. Si todas las entradas son de un tenant, ese es el tenant. Si son de varios, `tenant_id = multi`. Si hay una sin vínculo, se marca `orphan` (ver RF-03.5).
@@ -338,7 +338,7 @@ Local (docker compose): `gateway` x2, `postgres`, `redis`, `localstack` (SQS y S
 - **Integración** (docker compose, con Testcontainers donde aplique): CA-01 a CA-13.
 - **Carga**: k6 o NBomber con perfiles de webhooks y de API; mide RNF-01 y RNF-02.
 - **Caos**: detener Redis, SQS, PostgreSQL y una réplica durante la carga.
-- **Seguridad**: inyectar encabezados internos, cuerpos de más de 1 MiB, firmas alteradas y JWT con `alg=none` o claves ajenas.
+- **Seguridad**: inyectar encabezados internos, cuerpos de más de 1 MiB (3 MiB en los webhooks de Meta), firmas alteradas y JWT con `alg=none` o claves ajenas.
 
 ## 9. Tareas y estimación
 
@@ -362,7 +362,7 @@ Local (docker compose): `gateway` x2, `postgres`, `redis`, `localstack` (SQS y S
 |---|---|
 | SPEC-005 (identidad) no está lista a tiempo | Usar un emisor JWT de prueba con JWKS local; la validación es estándar. |
 | SPEC-002 (AWS) se retrasa | Todo se prueba primero en local; T8 es lo único que depende de AWS. |
-| Leer el cuerpo de Meta aumenta la memoria bajo picos | Límite de 1 MiB, `EnableBuffering` con umbral a disco y medición en la carga. |
+| Leer el cuerpo de Meta aumenta la memoria bajo picos | Límite de 3 MiB para Meta y 1 MiB para lo demás, `EnableBuffering` con umbral a disco y medición en la carga. |
 | El DBA no aprueba el rol transversal sobre `edge` | Alternativa: una función `security definer` que expone solo la vista necesaria. |
 | La recarga de rutas de YARP vuelve a fallar como en proyectos anteriores | El alta de clientes no depende de rutas (RF-09); la publicación sigue el patrón de §6 y CA-17 a CA-19 lo prueban con 2 réplicas en cada CI. |
 | El ack a Meta excede RNF-02 por la escritura en el inbox | Medir temprano (T3 + receptor mínimo); el inbox es una inserción simple, sin lógica. |
