@@ -642,12 +642,13 @@ public partial class SalidaTests
             e.Log = e._gateway.Services.GetRequiredService<TrafficLog>();
             // FCC tampoco sigue redirecciones: así la prueba ve lo que devolvió el gateway.
             // Sin propagar su propia traza: el traceparent de FCC es el que pone cada prueba.
-            e._fcc = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, ActivityHeadersPropagator = DistributedContextPropagator.CreateNoOutputPropagator() }) { BaseAddress = new Uri(e._gateway.Urls.First()), Timeout = TimeSpan.FromSeconds(20) };
+            e._fcc = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, ResponseHeaderEncodingSelector = (_, _) => Encoding.Latin1, ActivityHeadersPropagator = DistributedContextPropagator.CreateNoOutputPropagator() }) { BaseAddress = new Uri(e._gateway.Urls.First()), Timeout = TimeSpan.FromSeconds(20) };
             return e;
         }
 
         public Task<HttpResponseMessage> LlamarAsync(HttpMethod method, string url, Action<HttpRequestHeaders>? headers = null,
-            string? serviceKey = ServiceKey, Guid? tenant = null, string contrato = "clientes", string? body = null)
+            string? serviceKey = ServiceKey, Guid? tenant = null, string contrato = "clientes", string? body = null,
+            CancellationToken ct = default)
         {
             var req = new HttpRequestMessage(method, url);
             if (serviceKey is not null) req.Headers.Add("X-Fcc-Service-Key", serviceKey);
@@ -655,7 +656,7 @@ public partial class SalidaTests
             req.Headers.Add("X-Fcc-Contrato", contrato);
             if (body is not null) req.Content = new StringContent(body, Encoding.UTF8, "application/json");
             headers?.Invoke(new HttpRequestHeaders(req));
-            return _fcc.SendAsync(req);
+            return _fcc.SendAsync(req, ct);
         }
 
         private static EdgeData Datos(int erpPort, int tokenPort)

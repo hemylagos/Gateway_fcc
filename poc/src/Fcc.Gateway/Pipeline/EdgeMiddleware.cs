@@ -20,7 +20,8 @@ public sealed class EdgeMiddleware(
     TenantRateLimiter limiter,
     TrafficLog log,
     JwtVerifier jwt,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    ILogger<EdgeMiddleware> logger)
 {
     private const int MaxBodyBytes = 1024 * 1024;
 
@@ -127,6 +128,17 @@ public sealed class EdgeMiddleware(
                 && ctx.Features.Get<IForwarderErrorFeature>() is not null)
                 ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         }
+        catch (Exception ex)
+        {
+            var (status, error) = Errores.Clasificar(ctx, ex);
+            verification = verification with { StatusCode = status, Error = error };
+            if (status == 500) logger.LogError(ex, "Error interno en la ruta {Route}, traza {TraceId}", route.RouteId, traceId);
+            if (ctx.Response.HasStarted) throw;      // ya no se puede cambiar la respuesta: se corta la conexión
+            ctx.Response.Clear();
+            ctx.Response.Headers["X-Correlation-Id"] = traceId;
+            if (error == "client_closed") ctx.Response.StatusCode = status;
+            else await RespondAsync(ctx, verification, traceId);
+        }
         finally
         {
             // Atributos de la traza (COR-06). Nunca la consulta, los encabezados ni el cuerpo: ver FiltroDeAtributos.
@@ -146,9 +158,10 @@ public sealed class EdgeMiddleware(
     private static async Task<byte[]?> ReadBodyAsync(HttpContext ctx)
     {
         if (ctx.Request.ContentLength > MaxBodyBytes) return null;
-        ctx.Request.EnableBuffering(bufferThreshold: 64 * 1024, bufferLimit: MaxBodyBytes);
-        using var ms = new MemoryStream();
         var buffer = new byte[16 * 1024];
+        // Un bloque más que el máximo: así el exceso se ve aquí (413) y no como una excepción del búfer (500).
+        ctx.Request.EnableBuffering(bufferThreshold: 64 * 1024, bufferLimit: MaxBodyBytes + buffer.Length);
+        using var ms = new MemoryStream();
         int n;
         while ((n = await ctx.Request.Body.ReadAsync(buffer, ctx.RequestAborted)) > 0)
         {

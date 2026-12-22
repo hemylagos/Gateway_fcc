@@ -9,12 +9,12 @@ El gateway no tiene base de datos propia de clientes. Lee el esquema `edge` de P
 | Tabla | Qué es | Quién la escribe | Si un dato está mal |
 |---|---|---|---|
 | `tenant_edge` | Un negocio: plan y si está activo o suspendido | FCC, al dar de alta, cambiar de plan o suspender | PostgreSQL lo rechaza (`check`) |
-| `channel_binding` | Qué número o cuenta de WhatsApp, Messenger o Instagram es de cada negocio | FCC, al conectar un canal | PostgreSQL lo rechaza; un número sin negocio llega a FCC marcado `orphan` |
+| `channel_binding` | Qué número o cuenta de WhatsApp, Messenger o Instagram es de cada negocio | FCC, al conectar un canal | PostgreSQL lo rechaza; un mensaje de un número sin negocio recibe `200` y **no llega a FCC**: queda en `traffic_log` como `orphan_channel` |
 | `api_key` | Claves de la API pública (`/v1`) de cada negocio, como hash | FCC, al crear o revocar una clave | Una clave que no está da `401 invalid_credentials` |
-| `inbound_connection` | Webhooks de los sistemas del negocio hacia FCC (`/hooks/{id}`) | FCC, al configurar una integración | **Un `settings` mal formado hace fallar la recarga entera** (ver abajo) |
+| `inbound_connection` | Webhooks de los sistemas del negocio hacia FCC (`/hooks/{id}`) | FCC, al configurar una integración | Se excluye esa conexión y aparece en `excluded` (ver abajo) |
 | `outbound_connection` | Conexiones de salida hacia el ERP, la tienda o el CRM del negocio | FCC, al configurar una integración | Se excluye esa conexión y aparece en `excluded` de `/edge/status` |
-| `dev_secret` | Secretos (solo en local; en AWS, Secrets Manager) | FCC en local; en AWS, Secrets Manager | Un secreto que falta excluye la conexión de salida que lo usa |
-| `plan_limit` | Límites por plan y familia de tráfico | Operador (FCC-05: lista única de planes) | Un plan sin fila **no tiene límite** |
+| `dev_secret` | Secretos (solo en local; en AWS, Secrets Manager) | FCC en local; en AWS, Secrets Manager | Un secreto que falta excluye la conexión de salida, o la de entrada con `hmac`, que lo usa |
+| `plan_limit` | Límites por plan y familia de tráfico | Operador (FCC-05: lista única de planes) | Un plan sin fila **no tiene límite**. Una fila con `window_seconds` en 0 o menos, o `permits` negativo, se excluye: tampoco hay límite |
 | `route` y `cluster` | Rutas de YARP y a dónde van | Operador. Un negocio nuevo **no** agrega rutas (ADR-021 D9) | Se excluye ese elemento y aparece en `excluded`, con un aviso en el registro (CA-18) |
 | `service_credential` | Clave con la que FCC llama a la salida (`X-Fcc-Service-Key`), como hash | Operador | Una clave que no está da `401 invalid_service_key` |
 | `config_version` | Versión de la configuración | Nadie: la sube un trigger | — |
@@ -67,7 +67,7 @@ FCC genera la clave, se la muestra al negocio una sola vez y guarda solo el hash
 | `key_hashes` | Para `api_key` | Hashes SHA-256 de las claves aceptadas. Se prueba cada uno |
 | `active` | No (`true`) | `false`: `404 unknown_connection` |
 
-**Cuidado:** hoy, un `settings` que no es un JSON válido hace fallar la recarga entera: el gateway se queda con la configuración anterior (`lastReload.ok: false` y `lastReloadError` en `/edge/status`) hasta que se corrija. Un `secret_ref` que no existe se ignora sin avisar. Las dos cosas deberían excluir solo esa conexión, como en la salida; queda anotado como mejora.
+**Se excluye solo esa conexión** (aparece en `excluded` y en el registro, y da `404 unknown_connection`) si: un valor de `settings` no es del tipo esperado (p. ej. `"toleranceSeconds": "300"`, que va sin comillas); `header` no es un nombre de encabezado válido; o, con `hmac`, `algorithm` o `encoding` no son de los permitidos, `prefix` es `null`, `timestampHeader` no es válido, `toleranceSeconds` no es mayor que 0 o no existe ninguno de los `secret_refs`. Si existe al menos un secreto, la conexión funciona con ese y el que falta se ignora sin avisar (AV-20).
 
 ### `edge.outbound_connection`
 
@@ -88,6 +88,7 @@ FCC genera la clave, se la muestra al negocio una sola vez y guarda solo el hash
 - **Se excluye la conexión** (aparece en `excluded` y en el registro) si: `base_url` no es una URL `http(s)` o lleva usuario, `?` o `#`; `allowed_hosts` está vacío; falta el secreto; el secreto de `basic` no es `usuario:clave`; el encabezado de `api_key` o de `hmac` no es un nombre válido; `token_url` no es `http(s)` o lleva usuario, `?` o `#`; falta `client_id`; un tiempo está fuera de 100 a 30 000.
 - **Se rechaza cada llamada** con `403 destination_blocked`, para que FCC vea la causa, si: es `http://` en una conexión que no es de prueba; el host no está en `allowed_hosts`; el destino es una IP interna o de metadatos. **`token_url` pasa por la misma revisión**: su host también tiene que estar en `allowed_hosts`.
 - **`502 token_unavailable`** si el servidor de tokens de `oauth2_cc` no responde o no da un token.
+- **`500 internal_error`** si falla el propio gateway. Como todo error del gateway, trae `X-Fcc-Error`, y el `traceId` sirve para buscarlo en el registro.
 
 ### `edge.dev_secret` (solo en local)
 

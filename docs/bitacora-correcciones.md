@@ -3,8 +3,8 @@
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
 - **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`) y `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19 volvió a pasar dos veces seguidas: **66 de 66**. `dotnet test Fcc.Gateway.Poc.slnx`: **220 de 220** (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19), sin commit al momento de escribir esta bitácora.
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19 y con AV-20 volvió a pasar dos veces seguidas: **66 de 66**. `dotnet test Fcc.Gateway.Poc.slnx`: **264 de 264** (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20), sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -55,6 +55,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-17 | 2026-12-21 | OAuth2 (`oauth2_cc`) y HMAC hacia el ERP | ✅ (falta un ERP real con OAuth2) |
 | AV-18 | 2026-12-21 | nginx vuelve a resolver las IP de los gateways | ✅ |
 | AV-19 | 2026-12-21 | El JWT de FCC: `empresa_id` y `sub` (3.5) | ✅ (falta probar con un token real de FCC) |
+| AV-20 | 2026-12-22 | Siete fallos encontrados al revisar la entrada y la salida | ✅ |
 
 ---
 
@@ -552,12 +553,40 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 - **Para producción, decisión pendiente de Rubén con FCC (no se programa):** FCC firma con HS256. Para validar esos tokens, el gateway tiene que tener la llave de FCC, y con ella podría fabricar tokens válidos de cualquier empresa. La propuesta es que FCC firme con RS256 o ES256 y publique su JWKS; el gateway usaría `Jwt__Authority` y solo tendría las llaves públicas. Eso ya está hecho y probado (FCC-07, AV-16).
 - **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 sin cambiar la configuración (2026-12-21).
 
+## Revisión propia de la entrada y la salida
+
+### AV-20 · Siete fallos encontrados al revisar los dos gateways
+- **Origen:** no lo pide ningún documento `CAMBIOS-GATEWAY`. El 2026-12-22 se revisaron la entrada y la salida contra SPEC-008 y ADR-021, con un gateway y un PostgreSQL aparte del stack de la demo.
+- **Problema, causa y corrección:**
+
+| # | Qué fallaba | Corrección |
+|---|---|---|
+| 1 | Un solo `edge.inbound_connection.settings` mal escrito (p. ej. `{"toleranceSeconds":"300"}`) hacía fallar la recarga **de todos los negocios**, en la entrada y en la salida; una réplica que reiniciara así quedaba en `503 no_config` | `Edge/ConexionesEntrada.cs` valida cada fila por separado. La mala se excluye sola, aparece en `excluded` y da `404 unknown_connection` |
+| 2 | Un `expires_in` como texto (`"3599"`) en la respuesta de OAuth2 terminaba en 500 sin `X-Fcc-Error` | Se acepta como número o como texto. Si no se entiende, 300 s |
+| 3 | Un encabezado del ERP o de FCC con una tilde terminaba en 500: Kestrel solo acepta ASCII por defecto | Los encabezados de respuesta salen con los mismos bytes con que llegaron (Latin-1) |
+| 4 | El límite por IP alto, el de Meta, solo cubría `/webhooks/meta`. `/webhooks/whatsapp`, la ruta de `fcc-local.sql`, usaba el general (6 000/min) | Cubre todo `/webhooks` (`RateLimiting/LimitePorIp.cs`) |
+| 5 | Un error interno respondía 500 pero quedaba en `edge.traffic_log` como **200** y sin error | Se registra el código real. En la salida, además, FCC recibe `X-Fcc-Error: internal_error`. Si quien llama corta antes de la respuesta, queda `499 client_closed` |
+| 6 | Otros 500: `plan_limit.window_seconds = 0` (dividía entre cero, también en los webhooks de Meta), `"header": null` en `/hooks`, y un cuerpo de más de 1 MiB enviado por partes (*chunked*) | La fila de `plan_limit` y la conexión se excluyen con su aviso; el cuerpo da `413 body_too_large` |
+| 7 | Si fallaba la conexión con el ERP (DNS, certificado, apagado) o el token, el registro no decía por qué | Un aviso por llamada fallida con el negocio, la conexión, el host y la causa. Nunca la ruta, la consulta, los secretos ni lo que respondió el ERP |
+
+- **Cambios de comportamiento a tener en cuenta:**
+  - Una conexión `hmac` sin ninguno de sus secretos ahora se excluye y da `404 unknown_connection`. Si le falta uno de dos, sigue funcionando.
+  - Un plan con un límite inválido queda **sin ese límite** hasta que se corrija, igual que un plan sin fila. Se ve en `excluded`.
+  - Códigos nuevos: `internal_error` (500), `client_closed` (499, solo en el registro) y `bad_request` (petición HTTP mal formada).
+- **Archivos:** nuevos `Edge/ConexionesEntrada.cs`, `Pipeline/Errores.cs` y `RateLimiting/LimitePorIp.cs`; cambiados `Edge/EdgeConfigLoader.cs`, `Pipeline/EdgeMiddleware.cs`, `Program.cs`, `Salida/SalidaHandler.cs`, `Salida/OAuth2Tokens.cs` y `Salida/SalidaExtensions.cs` (en `poc/src/Fcc.Gateway/`). Pruebas: `EntradaTests.cs`, `ConexionesEntradaTests.cs` y `SalidaFallosTests.cs`. Sin migraciones ni variables nuevas.
+- **Verificación:**
+  - 44 casos nuevos. `EntradaTests.cs` es la primera prueba automática que pasa por la entrada completa (límite por IP, YARP y `EdgeMiddleware`) hacia un FCC falso. `dotnet test`: **264 de 264**.
+  - **Pruebas que fallan si se quita lo que comprueban:** se metieron 14 errores a propósito en copias del proyecto y las pruebas detectaron los 14.
+  - **PostgreSQL aparte:** con dos `settings` malos, un límite con ventana de 0 y un negocio nuevo, los dos gateways recargaron bien (`lastReload.ok: true`), excluyeron las filas malas con su motivo y atendieron al negocio nuevo; una réplica que arrancó con esos datos dio `/readyz` 200. Al corregirlos, `excluded` quedó vacío. Un ERP con un host que no existe dejó en el registro `NameResolutionError: Host desconocido`.
+  - **Demo:** pasó dos veces seguidas, 66 de 66 (2026-12-22).
+- **Estado:** ✅ La demo pasó dos veces seguidas con 66 de 66 (2026-12-22).
+
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
 | Pendiente | Cómo se cierra | Quién | Estado |
 |---|---|---|---|
-| Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Nosotros, con FCC corriendo | ❌ |
+| Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Nosotros, con FCC corriendo | ⏸ se omite por ahora (decidido el 2026-12-22) |
 | CA-18: estado de la última recarga | `lastReload` en `/edge/status` y un aviso por elemento excluido nuevo (`CAMBIOS-GATEWAY-8.md`, 3.1) | Nosotros | ✅ hecho en AV-11 |
 | CA-12: arranque sin PostgreSQL | Fallar de forma ordenada (`/readyz` 503 `no_config`), sin caché en disco, porque guardaría los secretos (3.2). Rubén lo confirmó | Nosotros | ✅ hecho en AV-13 |
 | CA-13: enmascarado | `Logging/Enmascarado.cs` con sus pruebas (3.3). S3 queda para la fase de AWS | Nosotros | ✅ hecho en AV-12 (S3, fase AWS) |
@@ -578,7 +607,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-20 · Título corto
+### AV-21 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

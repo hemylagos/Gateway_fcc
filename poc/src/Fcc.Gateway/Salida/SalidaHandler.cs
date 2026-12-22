@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using Fcc.Gateway.Edge;
 using Fcc.Gateway.Logging;
+using Fcc.Gateway.Pipeline;
 
 namespace Fcc.Gateway.Salida;
 
@@ -47,7 +50,8 @@ public sealed class SalidaHandler(
     CircuitBreakers circuits,
     Bulkheads bulkheads,
     SalidaClients clients,
-    OAuth2Tokens tokens)
+    OAuth2Tokens tokens,
+    ILogger<SalidaHandler> logger)
 {
     // Lo que FCC manda y no debe llegar al ERP. Los X-Fcc-* se quitan aparte.
     private static readonly HashSet<string> DroppedRequestHeaders = new(StringComparer.OrdinalIgnoreCase)
@@ -164,8 +168,26 @@ public sealed class SalidaHandler(
                 bulkheads.Exit(tid);
             }
         }
+        catch (Exception ex)
+        {
+            // FCC siempre recibe X-Fcc-Error si el ERP no contestó, y el registro guarda el código real (AV-20).
+            (var status, error) = Errores.Clasificar(ctx, ex);
+            if (status == 500) logger.LogError(ex, "Error interno en la salida {Conexion}, traza {TraceId}", conexion, traceId);
+            if (ctx.Response.HasStarted) throw;
+            ctx.Response.Clear();
+            ctx.Response.Headers["X-Correlation-Id"] = traceId;
+            if (error == "client_closed") ctx.Response.StatusCode = status;
+            else await Fail(status, error);
+        }
         finally
         {
+            // FCC cortó antes de recibir la respuesta: sin esto quedaba guardada como 200.
+            if (error is null && !ctx.Response.HasStarted && ctx.RequestAborted.IsCancellationRequested)
+            {
+                error = "client_closed";
+                ctx.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            }
+
             // Atributos de la traza (COR-06): la conexión hace de route_id, como en el registro.
             Activity.Current?.SetTag("fcc.tenant_id", tenantId?.ToString())
                 .SetTag("fcc.route_id", conexion.Length > 0 ? conexion : null)
@@ -201,12 +223,14 @@ public sealed class SalidaHandler(
             {
                 return await tokens.ObtenerAsync(connection, client, rechazado, ctx.RequestAborted);
             }
-            catch (TokenUnavailableException)
+            catch (TokenUnavailableException ex)
             {
+                AvisarFalla(connection, connection.OAuth2!.TokenUrl, "token_unavailable", ex.Message);
                 await fail(502, "token_unavailable");
             }
             catch (Exception ex) when (IsBlocked(ex))
             {
+                AvisarFalla(connection, connection.OAuth2!.TokenUrl, "destination_blocked", Causa(ex));
                 await fail(403, "destination_blocked");
             }
             catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
@@ -234,6 +258,7 @@ public sealed class SalidaHandler(
             attemptCts.CancelAfter(timeoutMs);
             using var request = BuildRequest(ctx, connection, target, body, erpTraceparent, token);
             string? failure;
+            string causa;
             try
             {
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
@@ -268,6 +293,7 @@ public sealed class SalidaHandler(
             }
             catch (Exception ex) when (IsBlocked(ex))
             {
+                AvisarFalla(connection, target, "destination_blocked", Causa(ex));
                 await fail(403, "destination_blocked");
                 return CallOutcome.Neutral;
             }
@@ -278,14 +304,12 @@ public sealed class SalidaHandler(
             catch (OperationCanceledException)
             {
                 failure = "upstream_timeout";
+                causa = $"sin respuesta en {timeoutMs} ms";
             }
-            catch (HttpRequestException)
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
             {
                 failure = "upstream_unreachable";
-            }
-            catch (IOException)
-            {
-                failure = "upstream_unreachable";
+                causa = Causa(ex);
             }
 
             if (retriable && attempt < options.MaxRetries)
@@ -294,6 +318,7 @@ public sealed class SalidaHandler(
                 catch (OperationCanceledException) { return CallOutcome.Neutral; }
                 continue;
             }
+            AvisarFalla(connection, target, failure, causa);
             await fail(failure == "upstream_timeout" ? 504 : 502, failure);
             return CallOutcome.Failure;
         }
@@ -476,6 +501,22 @@ public sealed class SalidaHandler(
 
     private Task BackoffAsync(int attempt, CancellationToken ct) =>
         Task.Delay(options.RetryBaseMs * (1 << attempt) + Random.Shared.Next(0, Math.Max(1, options.RetryBaseMs / 2)), ct);
+
+    /// <summary>Un aviso por llamada fallida, ya sin reintentos. Solo el host: la ruta puede traer datos de una persona.</summary>
+    private void AvisarFalla(OutboundConnection c, Uri destino, string error, string causa) =>
+        logger.LogWarning("Salida {Tenant}/{Conexion} hacia {Host}: {Error}. {Causa}", c.TenantId, c.Conexion, destino.IdnHost, error, causa);
+
+    /// <summary>
+    /// Por qué no se pudo llamar (DNS, conexión rechazada, certificado...). El mensaje solo se usa si es de la conexión o de
+    /// TLS: los de HTTP pueden repetir parte de la respuesta del ERP.
+    /// </summary>
+    public static string Causa(Exception ex)
+    {
+        var tipo = ex is HttpRequestException http ? http.HttpRequestError.ToString() : ex.GetType().Name;
+        for (var e = ex; e is not null; e = e.InnerException)
+            if (e is SocketException or AuthenticationException or DestinationBlockedException) return $"{tipo}: {e.Message}";
+        return tipo;
+    }
 
     private static bool IsBlocked(Exception ex)
     {

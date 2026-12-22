@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Threading.RateLimiting;
 using Fcc.Gateway.Edge;
 using Fcc.Gateway.Logging;
 using Fcc.Gateway.Pipeline;
@@ -50,6 +49,7 @@ ActivitySource.AddActivityListener(new ActivityListener
 builder.Services.AddTrazas(builder.Configuration, role, replica);
 
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(20));
+builder.Services.AddEncabezadosLatin1();
 
 // ---------- configuración desde PostgreSQL ----------
 builder.Services.AddSingleton(new EdgeState { Replica = replica });
@@ -77,25 +77,7 @@ else
     builder.Services.AddSingleton<TenantRateLimiter>();
 
     // Límite global de protección por IP, independiente del tenant (SPEC-008 RF-05).
-    builder.Services.AddRateLimiter(o =>
-    {
-        o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-        o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        {
-            // Meta tiene su propio contador: el ruido en otras rutas no le quita cupo.
-            var meta = ctx.Request.Path.StartsWithSegments("/webhooks/meta");
-            var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            return RateLimitPartition.GetFixedWindowLimiter(
-                (meta ? "meta:" : "ip:") + ip,
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = meta
-                        ? builder.Configuration.GetValue("Edge:MetaPerIpPerMinute", 60000)
-                        : builder.Configuration.GetValue("Edge:GlobalPerIpPerMinute", 6000),
-                    Window = TimeSpan.FromMinutes(1),
-                });
-        });
-    });
+    builder.Services.AddLimitePorIp(builder.Configuration);
 
     // JWT de la API (SPEC-008 RF-02).
     builder.Services.AddSingleton<JwtVerifier>();

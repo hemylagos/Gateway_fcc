@@ -69,7 +69,7 @@ cd poc
 dotnet test Fcc.Gateway.Poc.slnx
 ```
 
-**Está bien si termina con:** `Con error: 0`. Hoy son 220 pruebas: Meta, HMAC y API key de conexiones, JWT (también con los claims de FCC, `empresa_id` y `sub`), rotación de llaves JWT, límite sin Redis, registro de tráfico, estado de la recarga (`RecargaTests.cs`), arranque sin PostgreSQL (`SinConfiguracionTests.cs`), enmascarado (`EnmascaradoTests.cs`), trazas (`TrazasTests.cs`), JWKS en `/readyz` (`JwksReadyTests.cs`), OAuth2 y HMAC hacia el ERP (`SalidaAuthTests.cs`) y la salida hacia el ERP (`SalidaTests.cs`, 80 casos, con la revisión de la ruta).
+**Está bien si termina con:** `Con error: 0`. Hoy son 264 pruebas: la entrada completa hacia un FCC falso (`EntradaTests.cs`), la validación de cada conexión de entrada (`ConexionesEntradaTests.cs`), los fallos de la salida (`SalidaFallosTests.cs`), Meta, HMAC y API key de conexiones, JWT (también con los claims de FCC, `empresa_id` y `sub`), rotación de llaves JWT, límite sin Redis, registro de tráfico, estado de la recarga (`RecargaTests.cs`), arranque sin PostgreSQL (`SinConfiguracionTests.cs`), enmascarado (`EnmascaradoTests.cs`), trazas (`TrazasTests.cs`), JWKS en `/readyz` (`JwksReadyTests.cs`), OAuth2 y HMAC hacia el ERP (`SalidaAuthTests.cs`) y la salida hacia el ERP (`SalidaTests.cs`, 80 casos, con la revisión de la ruta).
 
 ---
 

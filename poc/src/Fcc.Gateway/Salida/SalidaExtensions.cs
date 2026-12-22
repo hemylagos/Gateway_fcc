@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Fcc.Gateway.Edge;
+using Fcc.Gateway.Pipeline;
 
 namespace Fcc.Gateway.Salida;
 
@@ -17,6 +18,7 @@ public static partial class SalidaExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<OAuth2Tokens>();
         services.AddSingleton<SalidaHandler>();
+        services.AddEncabezadosLatin1();
         return services;
     }
 

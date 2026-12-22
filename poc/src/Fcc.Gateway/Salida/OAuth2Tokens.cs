@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -114,8 +115,7 @@ public sealed class OAuth2Tokens(TimeProvider time)
                 throw new TokenUnavailableException("token_type no es bearer");
 
             // Sin expires_in, 5 minutos. Con menos de 60 s, el token sirve para esta llamada y no se guarda.
-            var segundos = root.TryGetProperty("expires_in", out var ei) && ei.TryGetInt32(out var s) && s > 0 ? s : 300;
-            return (token, TimeSpan.FromSeconds(segundos));
+            return (token, TimeSpan.FromSeconds(root.TryGetProperty("expires_in", out var ei) ? Segundos(ei) : SinDuracion));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -127,12 +127,27 @@ public sealed class OAuth2Tokens(TimeProvider time)
         }
         catch (HttpRequestException ex) when (!EsBloqueo(ex))
         {
-            throw new TokenUnavailableException("no se pudo llegar al servidor de tokens");
+            throw new TokenUnavailableException("no se pudo llegar al servidor de tokens: " + SalidaHandler.Causa(ex));
         }
         catch (IOException)
         {
             throw new TokenUnavailableException("no se pudo llegar al servidor de tokens");
         }
+    }
+
+    private const int SinDuracion = 300;
+
+    /// <summary>expires_in en segundos. La RFC 6749 lo pide como número, pero algunos servidores lo mandan como texto ("3599").</summary>
+    private static int Segundos(JsonElement valor)
+    {
+        var s = 0;
+        var bien = valor.ValueKind switch
+        {
+            JsonValueKind.Number => valor.TryGetInt32(out s),
+            JsonValueKind.String => int.TryParse(valor.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out s),
+            _ => false,
+        };
+        return bien && s > 0 ? s : SinDuracion;
     }
 
     private static bool EsBloqueo(Exception ex)

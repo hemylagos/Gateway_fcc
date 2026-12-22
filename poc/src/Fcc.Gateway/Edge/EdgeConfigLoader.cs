@@ -25,7 +25,6 @@ public sealed class EdgeConfigLoader(
     ILogger<EdgeConfigLoader> logger) : BackgroundService
 {
     private const string NotifyChannel = "edge_config_changed";
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly Channel<string> _signals = Channel.CreateBounded<string>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
@@ -173,18 +172,17 @@ public sealed class EdgeConfigLoader(
         await using (var r = await Reader(conn, tx, "select secret_ref, value from edge.dev_secret", ct))
             while (await r.ReadAsync(ct)) secrets[r.GetString(0)] = r.GetString(1);
 
+        var excluded = new List<ExcludedItem>();
         var connections = new Dictionary<string, InboundConnection>();
         await using (var r = await Reader(conn, tx,
             "select connection_id, tenant_id, strategy, settings::text, secret_refs, key_hashes, active from edge.inbound_connection", ct))
             while (await r.ReadAsync(ct))
             {
-                var settings = JsonSerializer.Deserialize<InboundSettings>(r.GetString(3), JsonOptions) ?? new InboundSettings();
-                var refs = r.GetFieldValue<string[]>(4);
-                connections[r.GetString(0)] = new InboundConnection(
-                    r.GetString(0), r.GetGuid(1), r.GetString(2), settings,
-                    refs.Where(secrets.ContainsKey).Select(x => secrets[x]).ToArray(),
-                    r.GetFieldValue<string[]>(5).Select(h => h.ToLowerInvariant()).ToArray(),
-                    r.GetBoolean(6));
+                var (id, active) = (r.GetString(0), r.GetBoolean(6));
+                var (connection, error) = ConexionesEntrada.Build(id, r.GetGuid(1), r.GetString(2), r.GetString(3),
+                    r.GetFieldValue<string[]>(4), r.GetFieldValue<string[]>(5), active, secrets);
+                if (connection is not null) connections[id] = connection;
+                else if (active) excluded.Add(new ExcludedItem("inbound_connection", id, error!));   // inactiva: igual da 404
             }
 
         var apiKeys = new Dictionary<string, ApiCredential>();
@@ -195,7 +193,11 @@ public sealed class EdgeConfigLoader(
         var limits = new Dictionary<string, PlanLimit>();
         await using (var r = await Reader(conn, tx, "select plan_code, route_family, permits, window_seconds, capture_body from edge.plan_limit", ct))
             while (await r.ReadAsync(ct))
-                limits[EdgeData.LimitKey(r.GetString(0), r.GetString(1))] = new PlanLimit(r.GetInt32(2), r.GetInt32(3), r.GetBoolean(4));
+            {
+                if (ConexionesEntrada.ErrorDeLimite(r.GetInt32(2), r.GetInt32(3)) is { } error)
+                    excluded.Add(new ExcludedItem("plan_limit", $"{r.GetString(0)}/{r.GetString(1)}", error));
+                else limits[EdgeData.LimitKey(r.GetString(0), r.GetString(1))] = new PlanLimit(r.GetInt32(2), r.GetInt32(3), r.GetBoolean(4));
+            }
 
         // ---------- salida hacia el ERP (solo el rol egress: la entrada no guarda credenciales de ERP) ----------
         var outboundRows = new List<(Guid Tenant, string Conexion, string BaseUrl, string Strategy, string Settings, string? SecretRef,
@@ -221,7 +223,6 @@ public sealed class EdgeConfigLoader(
         await tx.CommitAsync(ct);
 
         // ---------- validación por elemento ----------
-        var excluded = new List<ExcludedItem>();
         var clusters = new List<ClusterConfig>();
         foreach (var (id, destinationsJson, activityTimeoutMs) in clusterRows)
         {
