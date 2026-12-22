@@ -27,6 +27,10 @@ x-gateway: &gateway
     Jwt__TenantClaim: ${JWT_TENANT_CLAIM:-tenant_id}
     Jwt__CredentialClaims: ${JWT_CREDENTIAL_CLAIMS:-client_id}
     Jwt__DevSigningKey: ${JWT_DEV_SIGNING_KEY:-}
+    # Cola de entrada (CAMBIOS-GATEWAY-12): en false, los webhooks de Meta van directo a FCC.
+    Cola__Activa: ${COLA_ACTIVA:-false}
+    Cola__Clave: ${COLA_PUB_PASSWORD:-}
+    Cola__Colas: ${COLA_COLAS:-8}
     Logging__LogLevel__Default: Information
     Logging__LogLevel__Microsoft.AspNetCore: Warning
     Logging__LogLevel__Yarp: Warning   # en Information escribe la URL completa, con los tokens que vayan en ella
@@ -114,6 +118,30 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]   # el simulador de ERP de FCC corre en esta máquina
     ports: ["127.0.0.1:8083:8080"]   # solo esta máquina. NUNCA abrir este puerto con un túnel
 
+  # Cola de entrada (opcional, CAMBIOS-GATEWAY-12): solo con docker compose --profile cola up -d.
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    profiles: ["cola"]
+    hostname: fcc-cola               # fijo: RabbitMQ guarda sus datos con este nombre; si cambia, no los encuentra
+    entrypoint: ["sh", "/fcc/iniciar.sh"]
+    environment:                     # iniciar.sh avisa si falta alguna; aquí no, para no frenar el arranque sin el perfil
+      COLA_PUB_PASSWORD: ${COLA_PUB_PASSWORD:-}
+      COLA_ENTREGA_PASSWORD: ${COLA_ENTREGA_PASSWORD:-}
+      COLA_ADMIN_PASSWORD: ${COLA_ADMIN_PASSWORD:-}
+      COLA_COLAS: ${COLA_COLAS:-8}
+      COLA_MAX_BYTES: ${COLA_MAX_BYTES:-1073741824}   # por cola: 1 GiB
+    volumes:
+      - cola-datos:/var/lib/rabbitmq
+      - ./cola/iniciar.sh:/fcc/iniciar.sh:ro
+      - ./cola/rabbitmq.conf:/etc/rabbitmq/conf.d/20-fcc.conf:ro
+    ports: ["127.0.0.1:15672:15672"]   # consola web, solo esta máquina. NUNCA abrir este puerto con un túnel
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
   # Trazas (opcional, COR-06): solo con docker compose --profile trazas up -d.
   # Los gateways exportan si el .env tiene OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317 (ver .env.example).
   jaeger:
@@ -122,3 +150,6 @@ services:
     environment:
       JAEGER_LISTEN_HOST: 0.0.0.0     # por defecto escucha solo dentro del contenedor y los gateways no llegarían
     ports: ["127.0.0.1:16686:16686"]   # interfaz web, solo esta máquina. OTLP (4317) solo dentro de la red de Docker
+
+volumes:
+  cola-datos:      # mensajes pendientes. docker compose down -v los borra

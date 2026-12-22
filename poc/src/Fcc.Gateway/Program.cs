@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Fcc.Gateway.Cola;
 using Fcc.Gateway.Edge;
 using Fcc.Gateway.Logging;
 using Fcc.Gateway.Pipeline;
@@ -79,6 +80,9 @@ else
     // Límite global de protección por IP, independiente del tenant (SPEC-008 RF-05).
     builder.Services.AddLimitePorIp(builder.Configuration);
 
+    // Webhooks de Meta: guardar en RabbitMQ antes de responder. Apagada por defecto (CAMBIOS-GATEWAY-12).
+    builder.Services.AddColaEntrada(builder.Configuration);
+
     // JWT de la API (SPEC-008 RF-02).
     builder.Services.AddSingleton<JwtVerifier>();
     builder.Services.AddHostedService<JwksMonitor>();   // /readyz y /edge/status saben si hay llaves (FCC-07)
@@ -121,6 +125,9 @@ app.MapGet("/edge/status", (EdgeState s, IServiceProvider sp) => Results.Ok(new
     excluded = s.Excluded,
     listenConnected = s.ListenConnected,
     rateLimitDegraded = s.RateLimitDegraded,
+    cola = sp.GetService<IColaEntrada>() is { } c
+        ? new { activa = true, conectada = c.Conectada, publicados = c.Publicados, rechazados = c.Rechazados }
+        : new { activa = false, conectada = false, publicados = 0L, rechazados = 0L },
     logDropped = Interlocked.Read(ref s.LogDropped),
     jwksKeys = sp.GetService<JwtVerifier>() is { UsaJwks: true } jv ? jv.LlavesJwks : (int?)null,
     jwksStale = sp.GetService<JwtVerifier>() is { UsaJwks: true } jw ? jw.JwksStale : (bool?)null,

@@ -3,3 +3,5 @@
 * text=auto
 *.sh text eol=lf
 *.ps1 text eol=crlf
+# RabbitMQ lee este archivo dentro de Linux.
+poc/cola/*.conf text eol=lf

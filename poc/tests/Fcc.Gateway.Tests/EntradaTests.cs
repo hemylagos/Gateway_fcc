@@ -21,18 +21,18 @@ using Yarp.ReverseProxy.Configuration;
 namespace Fcc.Gateway.Tests;
 
 /// <summary>La entrada completa (límite por IP, YARP y EdgeMiddleware) hacia un FCC falso (AV-20).</summary>
-public class EntradaTests : IAsyncLifetime
+public abstract class EscenarioEntrada : IAsyncLifetime
 {
-    private const string AppSecret = "app-secret-de-prueba";
-    private const int UnMiB = 1024 * 1024;
-    private const int TresMiB = 3 * UnMiB;      // límite de los webhooks de Meta (AV-21)
-    private static readonly Guid Bien = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    protected const string AppSecret = "app-secret-de-prueba";
+    protected const int UnMiB = 1024 * 1024;
+    protected const int TresMiB = 3 * UnMiB;      // límite de los webhooks de Meta (AV-21)
+    protected static readonly Guid Bien = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid ConError = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    private readonly ConcurrentQueue<long> _recibidas = new();      // bytes de cada cuerpo que llegó a FCC
+    protected readonly ConcurrentQueue<long> _recibidas = new();      // bytes de cada cuerpo que llegó a FCC
     private WebApplication _fcc = null!;
-    private WebApplication _gateway = null!;
-    private HttpClient _http = null!;
+    protected WebApplication _gateway = null!;
+    protected HttpClient _http = null!;
     private TrafficLog _log = null!;
 
     public async Task InitializeAsync()
@@ -84,6 +84,7 @@ public class EntradaTests : IAsyncLifetime
             EndPoints = { "127.0.0.1:1" }, AbortOnConnectFail = false, ConnectTimeout = 200, ConnectRetry = 0,
         }));
         g.Services.AddEncabezadosLatin1();
+        Servicios(g.Services);
         g.Services.AddLimitePorIp(g.Configuration);
         var rutas = new EdgeProxyConfigProvider();
         rutas.Publish(
@@ -123,6 +124,9 @@ public class EntradaTests : IAsyncLifetime
         };
     }
 
+    /// <summary>Lo que cada clase agrega al gateway, p. ej. una cola.</summary>
+    protected virtual void Servicios(IServiceCollection servicios) { }
+
     public async Task DisposeAsync()
     {
         _http.Dispose();
@@ -130,13 +134,13 @@ public class EntradaTests : IAsyncLifetime
         await _fcc.DisposeAsync();
     }
 
-    private static byte[] Mensaje(string numero, int largo = 0)
+    protected static byte[] Mensaje(string numero, int largo = 0)
     {
         var json = $$$$"""{"object":"whatsapp_business_account","entry":[{"id":"w","changes":[{"value":{"metadata":{"phone_number_id":"{{{{numero}}}}"}}}]}]}""";
         return Encoding.UTF8.GetBytes(json.PadRight(largo));        // los espacios al final siguen siendo JSON válido
     }
 
-    private Task<HttpResponseMessage> WebhookAsync(byte[] cuerpo, bool porPartes = false)
+    protected Task<HttpResponseMessage> WebhookAsync(byte[] cuerpo, bool porPartes = false)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, "/webhooks/whatsapp") { Content = new ByteArrayContent(cuerpo) };
         req.Headers.Add("X-Hub-Signature-256", "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(AppSecret), cuerpo)));
@@ -144,12 +148,15 @@ public class EntradaTests : IAsyncLifetime
         return _http.SendAsync(req);
     }
 
-    private async Task<TrafficEntry> RegistroAsync()
+    protected async Task<TrafficEntry> RegistroAsync()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         return await _log.Reader.ReadAsync(cts.Token);
     }
+}
 
+public class EntradaTests : EscenarioEntrada
+{
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

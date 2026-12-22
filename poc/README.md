@@ -39,6 +39,8 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-22 (`CAMBIOS-GATEWAY-10.md`):** FCC guarda la credencial de cada negocio con el rol `fcc_edge_admin` y no puede volver a leerla (AV-22). Una conexión que existe pero está mal configurada responde `409 invalid_connection`, y no `404` (AV-23). Los webhooks de Meta admiten hasta 3 MiB (AV-21). La demo tiene 73 comprobaciones y `dotnet test`, **285 pruebas**. Detalle en el [contrato](../docs/contrato-edge-fcc.md).
 
+**Actualización 2026-12-22 (`CAMBIOS-GATEWAY-12.md`, etapa 1):** los webhooks de Meta se pueden guardar en RabbitMQ antes de responder (AV-24). Nace **apagado** y no cambia nada hasta encenderlo; falta el worker que entrega a FCC (etapa 2). Ver [Cola de entrada](#cola-de-entrada-opcional). `dotnet test`: **306 pruebas**.
+
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
 Son mediciones en una sola máquina con Docker Desktop; no reemplazan la prueba de carga en AWS (SPEC-008 CA-14 y CA-15).
@@ -131,6 +133,39 @@ docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U postgres -d fc
 ```
 
 El archivo se lee dentro del contenedor, y no con `Get-Content`, porque Windows PowerShell 5.1 daña las tildes de los mensajes.
+
+### Cola de entrada (opcional)
+
+Con la cola encendida, el gateway guarda cada webhook de Meta en RabbitMQ y responde `200` solo cuando RabbitMQ confirma. Si no confirma en 2 segundos, responde `503 queue_unavailable` y Meta reintenta. `/hooks`, `/v1`, `/api` y `/hubs` no pasan por la cola.
+
+> **No la enciendas todavía con FCC.** Falta el worker (etapa 2): los mensajes se quedan guardados y FCC no los recibe. Con la cola encendida, `demo.ps1` falla en las comprobaciones de Meta que esperan la respuesta de `echo`.
+
+Encenderla para probar. Primero agrega las claves al `.env`:
+
+```powershell
+.\crear-env.ps1
+```
+
+Descomenta `COLA_ACTIVA=true` en el `.env` (si no está, agrégalo) y levanta con el perfil:
+
+```powershell
+docker compose --profile cola up -d --build
+```
+
+`http://localhost:8081/edge/status` muestra en `cola` si está activa, si está conectada y cuántos mensajes publicó y rechazó. Cuántos hay en cada cola (tarda unos segundos en actualizarse):
+
+```powershell
+docker compose --profile cola exec rabbitmq rabbitmqctl -q list_queues name messages
+```
+
+Apagarla: comenta `COLA_ACTIVA` en el `.env` y corre `docker compose up -d`. Los webhooks vuelven a ir directo a FCC. Lo que quedó en la cola sigue guardado; `docker compose down -v` lo borra.
+
+A tener en cuenta:
+
+- **Número de colas** (`COLA_COLAS`, 8): cambiarlo con mensajes pendientes puede alterar el orden. Al bajarlo, las colas que sobran no se borran solas. Si el gateway y RabbitMQ tienen números distintos, algunos mensajes dan `503`; ninguno recibe `200` sin guardarse.
+- **Límite por cola** (`COLA_MAX_BYTES`, 1 GiB): al llenarse da `503`, sin borrar lo guardado. Para cambiarlo basta con recrear RabbitMQ. Con menos de 2 GB libres en disco tampoco acepta mensajes.
+- **Consola web:** `http://localhost:15672`, usuario `fcc_cola_admin`. Muestra las colas, pero no deja leer mensajes de las `fcc.entrada.N`: solo admiten un consumidor. Nunca abras ese puerto con un túnel.
+- **Actualizarlo una vez al año:** la 4.4 tiene soporte gratuito hasta el 31 de julio de 2027.
 
 Ver el tráfico: cada llamada queda en `edge.traffic_log` (por partición diaria, se guardan 7 días). Con las pruebas manuales cargadas, `Ver-Trafico` muestra las últimas. El registro de la aplicación (errores, avisos) sigue en la consola:
 

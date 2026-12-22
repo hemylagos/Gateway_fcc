@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Fcc.Gateway.Cola;
 using Fcc.Gateway.Edge;
 using Fcc.Gateway.Logging;
 using Fcc.Gateway.RateLimiting;
@@ -11,7 +12,7 @@ namespace Fcc.Gateway.Pipeline;
 /// <summary>
 /// Pipeline del gateway dentro de YARP (SPEC-008 §6), en este orden:
 /// limpieza de X-Fcc-* → verificación según auth_mode → estado del tenant → límite del plan
-/// → encabezados internos → reenvío → registro.
+/// → encabezados internos → reenvío (o la cola, para Meta, si está activa) → registro.
 /// No contiene lógica de ningún cliente ni industria: todo sale de la configuración del esquema edge.
 /// </summary>
 public sealed class EdgeMiddleware(
@@ -21,7 +22,8 @@ public sealed class EdgeMiddleware(
     TrafficLog log,
     JwtVerifier jwt,
     IConfiguration configuration,
-    ILogger<EdgeMiddleware> logger)
+    ILogger<EdgeMiddleware> logger,
+    IColaEntrada? cola = null)
 {
     private const int MaxBodyBytes = 1024 * 1024;
     // Meta junta varios avisos en un envío de hasta 3 MB. Con un 413 lo reintentaría igual hasta descartarlo (AV-21).
@@ -123,7 +125,22 @@ public sealed class EdgeMiddleware(
             ctx.Request.Headers["X-Fcc-Limit-State"] = limitState ?? "ok";
             ctx.Request.Headers["X-Fcc-Replica"] = state.Replica;
 
-            // 7. Reenvío.
+            // 7. Meta con la cola activa: se guarda y recién entonces se responde. Nunca un 200 sin confirmación.
+            if (cola is not null && authMode == "meta_signature")
+            {
+                verification = verification with
+                {
+                    StatusCode = await cola.PublicarAsync(ParaLaCola(ctx, body)) ? 200 : 503,
+                };
+                if (verification.StatusCode == 503) verification = verification with { Error = "queue_unavailable" };
+                ctx.Response.StatusCode = verification.StatusCode;
+                await ctx.Response.WriteAsJsonAsync(verification.Error is null
+                    ? new { status = "queued", traceId }
+                    : (object)new { error = verification.Error, traceId });
+                return;
+            }
+
+            //    Todo lo demás: reenvío.
             await next(ctx);
 
             // Ingesta caída o colgada: 503 para que Meta reintente (SPEC-008 RF-03).
@@ -156,6 +173,17 @@ public sealed class EdgeMiddleware(
                 ctx.Response.StatusCode, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 ctx.Request.ContentLength, limitState, traceId, verification.Error));
         }
+    }
+
+    private static MensajeEntrada ParaLaCola(HttpContext ctx, byte[] body)
+    {
+        var encabezados = ctx.Request.Headers
+            .Where(h => h.Key.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase)       // los del paso 6: los de afuera ya se quitaron
+                || h.Key.Equals("X-Hub-Signature-256", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(h => h.Key, h => h.Value.ToString());
+        encabezados["x-ruta"] = ctx.Request.Path;
+        if (Activity.Current?.Id is { } traza) encabezados["traceparent"] = traza;
+        return new MensajeEntrada(Guid.NewGuid(), body, ctx.Request.ContentType, encabezados, Reparto.Llave(body), DateTimeOffset.UtcNow);
     }
 
     private static async Task<byte[]?> ReadBodyAsync(HttpContext ctx, int maxBytes)
