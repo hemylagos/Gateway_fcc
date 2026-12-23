@@ -97,7 +97,11 @@ Y debe correr con 2 réplicas o más en zonas distintas, sin perder tráfico si 
   3. Lee solo `object` y `entry[].id` y resuelve `entry[].id` → `edge.channel_binding` → `tenant_id`.
   4. Si todas las entradas son de un tenant, ese es el tenant. Si son de varios, `tenant_id = multi`. Si hay una sin vínculo, se marca `orphan` (ver RF-03.5).
   5. Entrada sin vínculo: se responde **200** para que Meta no reintente, no se reenvía, se registra y se alerta «canal huérfano».
-- El 200 a Meta lo da la ingesta **después de guardar** (ADR-006); el gateway solo lo reenvía. Si la ingesta no responde dentro del tiempo máximo (5 s), el gateway responde **503** para que Meta reintente.
+- **Nunca se responde 200 a Meta por un mensaje que no quedó guardado** (ADR-006). Quién lo guarda depende de la cola de entrada (ADR-021 D2, 2026-12-22):
+  - **Con la cola activa:** lo guarda el gateway, y responde **200** cuando la cola confirma. Si no confirma en 2 s, rechaza el mensaje o está llena, responde **503** `queue_unavailable` para que Meta reintente.
+  - **Con la cola apagada (por defecto):** lo guarda la ingesta y el gateway reenvía su respuesta. Si la ingesta no responde dentro del tiempo máximo (5 s), responde **503** para que Meta reintente.
+  - Una firma inválida o un canal huérfano no entran a la cola.
+  - Desde la cola, el rol `delivery` entrega a FCC con la misma ruta, cuerpo y encabezados, uno a la vez por cola. Con FCC caído repite sin límite; un mensaje que FCC no acepta va a fallidos y no se borra. Los casos están en el README de la prueba de concepto.
 
 ### RF-04 · Encabezados internos
 - Elimina de la llamada entrante todo encabezado que empiece con `X-Fcc-`.
@@ -337,7 +341,7 @@ Local (docker compose): `gateway` x2, `postgres`, `redis`, `localstack` (SQS y S
 - **Unitarias**: firma de Meta (vectores conocidos), resolución del tenant, enmascarado, cálculo de límites y validación de configuración.
 - **Integración** (docker compose, con Testcontainers donde aplique): CA-01 a CA-13.
 - **Carga**: k6 o NBomber con perfiles de webhooks y de API; mide RNF-01 y RNF-02.
-- **Caos**: detener Redis, SQS, PostgreSQL y una réplica durante la carga.
+- **Caos**: detener Redis, SQS, PostgreSQL y una réplica durante la carga. Con la cola de entrada activa, también RabbitMQ: apagado, congelado, sin disco y con la cola llena. Meta debe recibir 503 y no se pierde ningún mensaje guardado.
 - **Seguridad**: inyectar encabezados internos, cuerpos de más de 1 MiB (3 MiB en los webhooks de Meta), firmas alteradas y JWT con `alg=none` o claves ajenas.
 
 ## 9. Tareas y estimación

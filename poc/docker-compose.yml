@@ -142,6 +142,35 @@ services:
       timeout: 10s
       retries: 12
 
+  # Entrega a FCC los webhooks de Meta que están en la cola (rol delivery). Se puede reiniciar sin tocar la entrada.
+  gateway-entrega:
+    build: { context: ., args: { PROJECT: Fcc.Gateway } }
+    profiles: ["cola"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    environment:
+      Edge__Role: delivery
+      Edge__Replica: gateway-entrega
+      Cola__Usuario: fcc_gateway_entrega
+      Cola__Clave: ${COLA_ENTREGA_PASSWORD:-}
+      Cola__Colas: ${COLA_COLAS:-8}
+      Entrega__Destino: ${ENTREGA_DESTINO:-http://echo:8080}   # FCC en esta máquina: http://host.docker.internal:<puerto>
+      Logging__LogLevel__Default: Information
+      Logging__LogLevel__Microsoft.AspNetCore: Warning
+      Logging__LogLevel__System.Net.Http.HttpClient: Warning
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:8084:8080"]   # solo salud y estado, solo esta máquina
+    stop_grace_period: 30s           # termina la entrega en curso (hasta 20 s)
+
+  # Lo usa reenviar-fallidos.ps1 y termina. "docker compose up" no lo arranca.
+  reenvio:
+    build: { context: ., args: { PROJECT: Fcc.Gateway } }
+    profiles: ["reenvio"]
+    environment:
+      Edge__Role: reenvio
+      Cola__Usuario: fcc_cola_admin
+      Cola__Clave: ${COLA_ADMIN_PASSWORD:-}
+
   # Trazas (opcional, COR-06): solo con docker compose --profile trazas up -d.
   # Los gateways exportan si el .env tiene OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317 (ver .env.example).
   jaeger:

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Fcc.Gateway.Cola;
 using Fcc.Gateway.Edge;
+using Fcc.Gateway.Entrega;
 using Fcc.Gateway.Logging;
 using Fcc.Gateway.Pipeline;
 using Fcc.Gateway.RateLimiting;
@@ -12,8 +13,15 @@ using Yarp.ReverseProxy.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
 var replica = builder.Configuration["Edge:Replica"] ?? Environment.MachineName;
-// Mismo binario, dos roles (ADR-021 D6): ingress, la entrada desde internet; egress, la salida de FCC hacia el ERP.
+// Mismo binario, varios roles (ADR-021 D6): ingress, la entrada desde internet; egress, la salida de FCC hacia el ERP;
+// delivery, la entrega a FCC desde la cola.
 var role = EdgeRole.Get(builder.Configuration);
+if (role is "delivery" or "reenvio")
+{
+    // Cola de entrada (CAMBIOS-GATEWAY-12): arranque propio, sin PostgreSQL, Redis ni rutas.
+    await EntregaApp.EjecutarAsync(builder, role, replica);
+    return;
+}
 var egress = role == "egress";
 
 // Sin estos secretos la entrada no arranca: un secreto vacío aceptaría firmas falsas.

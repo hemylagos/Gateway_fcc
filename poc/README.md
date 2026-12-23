@@ -39,7 +39,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-22 (`CAMBIOS-GATEWAY-10.md`):** FCC guarda la credencial de cada negocio con el rol `fcc_edge_admin` y no puede volver a leerla (AV-22). Una conexión que existe pero está mal configurada responde `409 invalid_connection`, y no `404` (AV-23). Los webhooks de Meta admiten hasta 3 MiB (AV-21). La demo tiene 73 comprobaciones y `dotnet test`, **285 pruebas**. Detalle en el [contrato](../docs/contrato-edge-fcc.md).
 
-**Actualización 2026-12-22 (`CAMBIOS-GATEWAY-12.md`, etapa 1):** los webhooks de Meta se pueden guardar en RabbitMQ antes de responder (AV-24). Nace **apagado** y no cambia nada hasta encenderlo; falta el worker que entrega a FCC (etapa 2). Ver [Cola de entrada](#cola-de-entrada-opcional). `dotnet test`: **306 pruebas**.
+**Actualización 2026-12-22 (`CAMBIOS-GATEWAY-12.md`, etapa 1):** los webhooks de Meta se pueden guardar en RabbitMQ antes de responder (AV-24). Nace **apagado** y no cambia nada hasta encenderlo. Ver [Cola de entrada](#cola-de-entrada-opcional). `dotnet test` tenía 306 pruebas.
+
+**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-12.md`, etapas 2 a 4):** el worker `gateway-entrega` entrega a FCC lo que está en la cola (AV-25), y los mensajes que FCC no acepta quedan en fallidos y se reenvían con `reenviar-fallidos.ps1` (AV-26). Todo sigue apagado por defecto. La demo pasa 73 de 73 con la cola apagada y encendida. `dotnet test`: **339 pruebas**.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -136,35 +138,62 @@ El archivo se lee dentro del contenedor, y no con `Get-Content`, porque Windows 
 
 ### Cola de entrada (opcional)
 
-Con la cola encendida, el gateway guarda cada webhook de Meta en RabbitMQ y responde `200` solo cuando RabbitMQ confirma. Si no confirma en 2 segundos, responde `503 queue_unavailable` y Meta reintenta. `/hooks`, `/v1`, `/api` y `/hubs` no pasan por la cola.
+Con la cola encendida, el gateway guarda cada webhook de Meta en RabbitMQ y responde `200` solo cuando RabbitMQ confirma. Si no confirma en 2 segundos, responde `503 queue_unavailable` y Meta reintenta. Un worker aparte, `gateway-entrega`, se los entrega a FCC, uno a la vez por cola y en orden por cliente. `/hooks`, `/v1`, `/api` y `/hubs` no pasan por la cola.
 
-> **No la enciendas todavía con FCC.** Falta el worker (etapa 2): los mensajes se quedan guardados y FCC no los recibe. Con la cola encendida, `demo.ps1` falla en las comprobaciones de Meta que esperan la respuesta de `echo`.
+> **No la enciendas todavía con FCC:** faltan los pendientes de FCC de `CAMBIOS-GATEWAY-12.md` y la prueba de punta a punta (AV-07). Sin `ENTREGA_DESTINO`, entrega a `echo`.
 
-Encenderla para probar. Primero agrega las claves al `.env`:
+**Encenderla.** Agrega las claves al `.env`, descomenta `COLA_ACTIVA=true` (si no está, agrégalo) y levanta con el perfil:
 
 ```powershell
 .\crear-env.ps1
-```
-
-Descomenta `COLA_ACTIVA=true` en el `.env` (si no está, agrégalo) y levanta con el perfil:
-
-```powershell
 docker compose --profile cola up -d --build
 ```
 
-`http://localhost:8081/edge/status` muestra en `cola` si está activa, si está conectada y cuántos mensajes publicó y rechazó. Cuántos hay en cada cola (tarda unos segundos en actualizarse):
+**Ver cómo va.** `http://localhost:8084/edge/status`, el worker: pendientes, edad del más antiguo, fallidos, última entrega, si FCC responde y si la entrega está detenida. `http://localhost:8081/edge/status`, en `cola`: cuántos guardó y rechazó esa réplica. El registro avisa con `Error` si hay fallidos nuevos o si uno lleva más de 60 segundos esperando.
+
+**Qué hace el worker según lo que responde FCC:**
+
+| Respuesta de FCC | Qué hace |
+|---|---|
+| `2xx` | Entregado |
+| Sin conexión, `429`, `503` | Espera y repite sin límite: 1, 2, 5, 10, 30 y luego cada 60 segundos. A los 5 minutos devuelve el mensaje a su cola y consulta `/health` cada 15 segundos |
+| Más de 30 segundos, conexión cortada, `500`, `502`, `504` | Si `/health` de FCC está mal, igual que arriba. Si está bien, el problema es ese mensaje: 5 intentos en unos 50 segundos (más lo que tarde FCC) y a fallidos |
+| Otro `4xx` | A fallidos, sin repetir |
+| 5 mensajes seguidos a fallidos | Se detiene y prueba con uno cada 60 segundos. Se reanuda sola cuando FCC acepta uno |
+
+**Reenviar los fallidos.** Corrige primero la causa. El script muestra cuántos hay por negocio y motivo, sin el contenido, y pide confirmación. Los fallidos nunca se borran solos:
 
 ```powershell
-docker compose --profile cola exec rabbitmq rabbitmqctl -q list_queues name messages
+.\reenviar-fallidos.ps1
 ```
 
-Apagarla: comenta `COLA_ACTIVA` en el `.env` y corre `docker compose up -d`. Los webhooks vuelven a ir directo a FCC. Lo que quedó en la cola sigue guardado; `docker compose down -v` lo borra.
+**Apagarla.** Comenta `COLA_ACTIVA` en el `.env` y aplica el cambio. Los webhooks vuelven a ir directo a FCC y el worker sigue hasta vaciar las colas:
+
+```powershell
+docker compose up -d
+```
+
+Cuando `pendientes` y `enMano` estén en 0, detenlo. Los fallidos siguen guardados:
+
+```powershell
+docker compose --profile cola stop gateway-entrega rabbitmq
+```
+
+**Medir** (cerca de 1 minuto, contra `echo`; opciones al inicio del archivo):
+
+```powershell
+dotnet run cola/medir.cs
+```
 
 A tener en cuenta:
 
-- **Número de colas** (`COLA_COLAS`, 8): cambiarlo con mensajes pendientes puede alterar el orden. Al bajarlo, las colas que sobran no se borran solas. Si el gateway y RabbitMQ tienen números distintos, algunos mensajes dan `503`; ninguno recibe `200` sin guardarse.
-- **Límite por cola** (`COLA_MAX_BYTES`, 1 GiB): al llenarse da `503`, sin borrar lo guardado. Para cambiarlo basta con recrear RabbitMQ. Con menos de 2 GB libres en disco tampoco acepta mensajes.
+- **Puede llegar repetido, nunca perderse.** Si algo se corta antes de confirmar, el mensaje se entrega otra vez.
+- **Orden:** al encender o apagar la cola con mensajes en camino, y al reenviar fallidos, un mensaje puede llegar después de otro más nuevo.
+- **Al volver FCC**, la entrega puede tardar hasta 60 segundos en reanudarse.
+- **Número de colas** (`COLA_COLAS`, 8): cambiarlo con mensajes pendientes puede alterar el orden. Al bajarlo, las colas que sobran no se borran y el worker deja de leerlas: vacíalas antes. Si el gateway y RabbitMQ tienen números distintos, algunos mensajes dan `503`; ninguno recibe `200` sin guardarse.
+- **Límite por cola** (`COLA_MAX_BYTES`, 1 GiB): al llenarse da `503`, sin borrar lo guardado. Para cambiarlo basta con recrear RabbitMQ. Con menos de 2 GB libres en disco tampoco acepta mensajes. `fcc.entrada.fallidos` no tiene límite: hay que revisarla.
 - **Consola web:** `http://localhost:15672`, usuario `fcc_cola_admin`. Muestra las colas, pero no deja leer mensajes de las `fcc.entrada.N`: solo admiten un consumidor. Nunca abras ese puerto con un túnel.
+- **Borrar todo, también los mensajes:** `docker compose --profile cola down -v`. Sin `--profile cola`, RabbitMQ y el worker quedan corriendo.
 - **Actualizarlo una vez al año:** la 4.4 tiene soporte gratuito hasta el 31 de julio de 2027.
 
 Ver el tráfico: cada llamada queda en `edge.traffic_log` (por partición diaria, se guardan 7 días). Con las pruebas manuales cargadas, `Ver-Trafico` muestra las últimas. El registro de la aplicación (errores, avisos) sigue en la consola:
@@ -192,6 +221,8 @@ src/Fcc.Gateway/
   Salida/SalidaHandler.cs           rol egress: clave de servicio → negocio → conexión → destino → credencial → reintentos → registro
   Salida/SsrfGuard.cs               direcciones bloqueadas, DNS revisado al conectar, HttpClient sin redirecciones ni proxy
   Salida/Resiliencia.cs             circuit breaker por (negocio, host) y límite de llamadas a la vez por negocio
+  Cola/                             guarda los webhooks de Meta en RabbitMQ antes de responder (opcional)
+  Entrega/                          rol delivery: de la cola a FCC, fallidos, y rol reenvio
   Logging/TrafficLog.cs             canal acotado; descarta el registro, nunca la llamada
   Logging/TrafficLogWriter.cs       guarda el registro en edge.traffic_log por lotes (COPY), sin la parte ?... de la ruta (en la salida, solo /salida/{conexion})
 src/Fcc.EchoBackend/                hace de ingesta, de API y de ERP en la demo: devuelve lo que recibió (de la credencial, solo su hash)
@@ -204,6 +235,8 @@ tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)
 .env.example / crear-env.ps1        plantilla de secretos y generador del .env local (el .env no se sube)
 env.ps1                             lee el .env para demo.ps1 y probar.ps1
 probar.ps1                          pruebas manuales, una por una
+cola/                               arranque de RabbitMQ (usuarios, permisos y colas) y medir.cs
+reenviar-fallidos.ps1               muestra y reenvía los mensajes que FCC no aceptó
 ```
 
 ## Qué NO cubre (queda para la implementación real)

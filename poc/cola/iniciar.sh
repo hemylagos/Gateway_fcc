@@ -20,6 +20,7 @@ for n in "$COLAS" "$MAX_BYTES"; do
 done
 
 F=/tmp/fcc-definiciones.json
+# Fallidos va sin límite de entregas: con el de fábrica (20) y sin otro destino, RabbitMQ borraría mensajes.
 {
   cat <<JSON
 {
@@ -37,7 +38,9 @@ F=/tmp/fcc-definiciones.json
   "policies": [
     {"vhost": "/", "name": "fcc-entrada", "pattern": "^fcc\\\\.entrada\\\\.[0-9]+$", "apply-to": "queues", "priority": 10,
      "definition": {"max-length-bytes": $MAX_BYTES, "overflow": "reject-publish",
-                    "dead-letter-exchange": "fcc.entrada.fallidos", "dead-letter-strategy": "at-least-once"}}
+                    "dead-letter-exchange": "fcc.entrada.fallidos", "dead-letter-strategy": "at-least-once"}},
+    {"vhost": "/", "name": "fcc-fallidos", "pattern": "^fcc\\\\.entrada\\\\.fallidos$", "apply-to": "queues", "priority": 10,
+     "definition": {"delivery-limit": -1}}
   ],
   "exchanges": [
     {"name": "fcc.entrada",          "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},

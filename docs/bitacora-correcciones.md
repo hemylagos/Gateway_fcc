@@ -3,8 +3,8 @@
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
 - **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`) y `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. `dotnet test Fcc.Gateway.Poc.slnx`: **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24), sin commit al momento de escribir esta bitácora.
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. `dotnet test Fcc.Gateway.Poc.slnx`: **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26), sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -59,7 +59,9 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-21 | 2026-12-22 | Webhooks de Meta de hasta 3 MiB | ✅ |
 | AV-22 | 2026-12-22 | Rol `fcc_edge_admin`: FCC guarda credenciales sin poder leerlas | ✅ |
 | AV-23 | 2026-12-22 | `409 invalid_connection`: conexión mal configurada | ✅ |
-| AV-24 | 2026-12-22 | Cola de entrada con RabbitMQ: guardar antes de responder a Meta (apagada) | 🟡 |
+| AV-24 | 2026-12-22 | Cola de entrada con RabbitMQ: guardar antes de responder a Meta (apagada) | ✅ |
+| AV-25 | 2026-12-23 | Worker que entrega a FCC desde la cola (rol `delivery`) | ✅ |
+| AV-26 | 2026-12-23 | Mensajes fallidos, reenvío, estado y medición | ✅ |
 
 ---
 
@@ -638,7 +640,6 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
   3. **Las definiciones se escriben al arrancar** (`cola/iniciar.sh`), con las claves del `.env`: un archivo fijo las dejaría en el repositorio. Con definiciones, RabbitMQ no crea `guest`.
   4. **RabbitMQ deja de aceptar mensajes con menos de 2 GB libres.** De fábrica son 50 MB.
 - **A tener en cuenta:**
-  - **No encenderla con FCC hasta tener el worker** (etapa 2): los mensajes quedarían guardados sin entregarse.
   - **Quien puede leer una cola también puede vaciarla:** RabbitMQ no separa esos permisos, así que `fcc_gateway_entrega` puede hacerlo.
   - Con un solo consumidor por cola, la consola de RabbitMQ no puede leer mensajes de las colas de entrada.
   - Tras un `503` por tiempo vencido, el mensaje puede haber quedado guardado y llegar otra vez con el reintento. FCC descarta los repetidos.
@@ -651,10 +652,44 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
   - **Cola llena:** `503` sin borrar los guardados, y las demás colas siguieron aceptando.
   - **Permisos:** quien publica no puede leer, crear ni borrar colas; el del worker no puede publicar en la entrada; `guest` no entra.
   - Ni claves, ni teléfonos, ni textos de prueba en los registros de los gateways y de RabbitMQ.
-- **Pendiente:**
-  - Confirmación de Rubén por escrito: guardar antes del `200` pasa de la ingesta al gateway (ADR-021, D2). Por eso la ADR-021 y la SPEC-008 no se tocaron.
-  - Etapas 2 a 4: esperan la respuesta sobre los tiempos vencidos, la velocidad de FCC y los `4xx` seguidos.
-- **Estado:** 🟡 Etapa 1 programada, y la demo pasó dos veces en el stack con la cola apagada (2026-12-22). Falta la confirmación de Rubén.
+- **Decisiones de Rubén (2026-12-22):** confirmó que guardar antes del `200` pasa de la ingesta al gateway, y que los mensajes fallidos no se borran. Quedaron en la ADR-021 (D2 y D6) y en la SPEC-008 (RF-03 y pruebas de caos). La ADR-021 sigue como propuesta.
+- **Estado:** ✅ La demo pasó dos veces seguidas en el stack con la cola apagada: 73 de 73 (2026-12-22).
+
+### AV-25 · Worker que entrega a FCC desde la cola (etapa 2)
+- **Problema:** con AV-24 los mensajes quedaban guardados, pero nada los entregaba.
+- **Corrección:** rol `delivery`, contenedor `gateway-entrega` (perfil `cola`). Toma un mensaje a la vez por cola, lo entrega con la misma ruta, cuerpo y encabezados, y confirma a RabbitMQ solo después del `2xx`. No usa PostgreSQL ni Redis, y solo publica salud y estado. La tabla de respuestas está en el README.
+- **Cambios al documento, aceptados el 2026-12-22:**
+  1. **Tiempo vencido, `502` y `504` también consultan `/health`.** Repetidos sin límite, un mensaje que siempre tarda habría frenado para siempre a 1 de cada 8 clientes.
+  2. **Con 5 mensajes seguidos a fallidos, la entrega se detiene** y prueba con uno por minuto. Con un secreto de Meta equivocado, FCC daría `401` a todos y todos irían a fallidos. El acuerdo era para los `4xx`; cuenta cualquier fallido, porque FCC lento para todos tendría el mismo efecto.
+- **A tener en cuenta:** detenida, el mensaje de cada prueba va a fallidos si FCC lo rechaza. Si se quedara esperando y fuera él el malo, la entrega no se reanudaría nunca.
+- **Archivos:** `poc/src/Fcc.Gateway/Entrega/` (nuevo), `Edge/EdgeState.cs`, `Program.cs`, `poc/docker-compose.yml` y `poc/src/Fcc.EchoBackend/Program.cs` (`/health` y `/_prueba`). Pruebas: `EntregaTests.cs`.
+- **Verificación:** 33 casos nuevos; `dotnet test`: **339 de 339**. Con RabbitMQ real, en copias aisladas, las pruebas del documento:
+  - **5 y 11, FCC apagado o con su base caída:** llegaron todos, en orden por cliente, y ninguno fue a fallidos. Se probó también devolver los mensajes a su cola: conservan el orden.
+  - **7, RabbitMQ reiniciado y recreado:** llegaron los 50 pendientes.
+  - **8, worker muerto a media entrega:** se entregó de nuevo. Detenido con orden, terminó la entrega y no la repitió.
+  - **9, dos workers:** 40 mensajes sin repetidos, y al caer uno siguió el otro.
+  - **10, mensaje malo:** a fallidos en 51 segundos, y el siguiente de su cola avanzó.
+  - **12, 22 reconexiones:** RabbitMQ pasó el mensaje a fallidos por su límite de entregas; no se perdió.
+  - **15:** ni textos, ni teléfonos, ni firmas, ni claves en los registros.
+- **Estado:** ✅ La demo pasó dos veces seguidas en el stack con la cola apagada: 73 de 73 (2026-12-23).
+
+### AV-26 · Mensajes fallidos, reenvío, estado y medición (etapas 3 y 4)
+- **Corrección:** el mensaje que FCC no acepta se guarda en `fcc.entrada.fallidos` con su motivo, código e intentos, y después se quita de su cola. `reenviar-fallidos.ps1` los muestra sin el contenido y, con confirmación, los devuelve a su cola. El estado y las alertas están en el README.
+- **Ajuste al documento:** **fallidos va sin límite de entregas.** Con el de fábrica (20) y sin otro destino, RabbitMQ podía borrar mensajes solo por revisarlos muchas veces. Se revisó 25 veces y el mensaje siguió ahí.
+- **Demo:** funciona con la cola apagada y encendida: si Meta recibe `queued`, le pregunta a `echo` qué recibió. Se corrigió además un fallo ocasional anterior a la cola: si el minuto cambiaba en medio de la prueba del límite por minuto, fallaba.
+- **Medición** (`cola/medir.cs`, una sola máquina con Docker Desktop, 2 réplicas; 50 envíos por segundo):
+
+  | FCC (`echo`) | Respuesta a Meta p50 / p99 | Entregados |
+  |---|---|---|
+  | Responde al instante, 60 s | 12 / 30 ms | 50 por segundo, sin acumular |
+  | Tarda 500 ms, 15 s | 10 / 15 ms | 15,5 por segundo: la cola crece |
+  | Tarda 2 s, 15 s | 10 / 15 ms | 3,7 por segundo: la cola crece |
+  | Caído 60 s | 10 / 16 ms | Los 3 000 llegaron 50 s después de que FCC volvió; 48 s fueron la espera hasta el siguiente intento |
+
+  La meta de la SPEC-008 es 250 ms. Memoria por réplica de entrada, de 67 a 74 MiB; el worker, 46 MiB; RabbitMQ, hasta 169 MiB.
+- **Lo que muestra:** la respuesta a Meta no depende de FCC, pero la velocidad de entrega sí. Para sostener 50 por segundo, FCC tiene que responder en 160 ms o menos.
+- **Archivos:** `Entrega/Reenvio.cs`, `poc/reenviar-fallidos.ps1`, `poc/cola/medir.cs`, `poc/cola/iniciar.sh`, `poc/demo.ps1`, README, contrato, guía, ADR-021 y SPEC-008.
+- **Estado:** ✅ La demo pasó dos veces seguidas en el stack con la cola apagada: 73 de 73 (2026-12-23).
 
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
@@ -662,6 +697,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 | Pendiente | Cómo se cierra | Quién | Estado |
 |---|---|---|---|
 | Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Nosotros, con FCC corriendo | ⏸ se omite por ahora (decidido el 2026-12-22) |
+| Encender la cola de entrada con FCC | Los 4 pendientes de FCC de `CAMBIOS-GATEWAY-12.md`, AV-07, y saber cuánto tarda FCC en responder y cuántos mensajes llegan en la hora pico | FCC y Rubén | ➡ FCC |
 | CA-18: estado de la última recarga | `lastReload` en `/edge/status` y un aviso por elemento excluido nuevo (`CAMBIOS-GATEWAY-8.md`, 3.1) | Nosotros | ✅ hecho en AV-11 |
 | CA-12: arranque sin PostgreSQL | Fallar de forma ordenada (`/readyz` 503 `no_config`), sin caché en disco, porque guardaría los secretos (3.2). Rubén lo confirmó | Nosotros | ✅ hecho en AV-13 |
 | CA-13: enmascarado | `Logging/Enmascarado.cs` con sus pruebas (3.3). S3 queda para la fase de AWS | Nosotros | ✅ hecho en AV-12 (S3, fase AWS) |
@@ -682,7 +718,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-25 · Título corto
+### AV-27 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

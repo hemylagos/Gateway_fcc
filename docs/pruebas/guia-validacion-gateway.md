@@ -188,6 +188,24 @@ SSRF, reintentos, circuit breaker, límite por negocio y respuestas de más de 1
 
 ---
 
+### I. Cola de entrada (opcional, perfil `cola`)
+
+Enciéndela como dice el [README](../../poc/README.md#cola-de-entrada-opcional). `echo` hace de FCC, y `POST /_prueba` cambia lo que responde. Para hacerlo fallar:
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8090/_prueba -ContentType application/json -Body '{"codigo":401}'
+```
+
+Y para dejarlo normal, el mismo comando con `-Body '{}'`.
+
+| ✓ | Criterio | Cómo | Resultado esperado |
+|---|---|---|---|
+| ☐ | La demo pasa con la cola encendida | `.\demo.ps1` | 73 OK, 0 con falla |
+| ☐ | FCC caído | `docker compose stop echo`, `Probar-Meta`, `docker compose start echo` | Meta recibe `200` con `status: queued`. En `http://localhost:8084/edge/status`, `fccDisponible: false`; al volver FCC, el mensaje se entrega en menos de un minuto |
+| ☐ | RabbitMQ caído | `docker compose --profile cola stop rabbitmq`, `Probar-Meta`, y luego `start` | `503 queue_unavailable`; `Probar-Api` sigue en `200` |
+| ☐ | FCC rechaza todo | `codigo` 401 y varios `Probar-Meta` | Van a fallidos; al quinto seguido, `detenida: true` y prueba uno por minuto |
+| ☐ | Reenviar fallidos | `echo` normal y `.\reenviar-fallidos.ps1` | Los muestra por negocio y motivo, pide `SI` y `fallidos` queda en 0 |
+
 ## 4. Lo que NO se puede validar con la PoC local
 
 Estos criterios necesitan algo que la PoC no tiene. **Un gateway "terminado" debe cubrirlos**, con su propia prueba:

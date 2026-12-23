@@ -2,12 +2,14 @@ namespace Fcc.Gateway.Edge;
 
 public static class EdgeRole
 {
-    /// <summary>Edge:Role = ingress (por defecto) o egress, la salida hacia el ERP (ADR-021 D6). Mismo binario.</summary>
+    /// <summary>Edge:Role, mismo binario (ADR-021 D6): ingress (por defecto); egress, la salida hacia el ERP; delivery, la entrega a FCC desde la cola; reenvio, los fallidos.</summary>
     public static string Get(IConfiguration configuration) => (configuration["Edge:Role"] ?? "ingress").Trim().ToLowerInvariant() switch
     {
         "ingress" or "" => "ingress",
         "egress" => "egress",
-        var other => throw new InvalidOperationException($"Edge:Role '{other}' no es válido: usa ingress o egress"),
+        "delivery" => "delivery",
+        "reenvio" => "reenvio",
+        var other => throw new InvalidOperationException($"Edge:Role '{other}' no es válido: usa ingress, egress o delivery"),
     };
 
     public static bool IsEgress(this IConfiguration configuration) => Get(configuration) == "egress";

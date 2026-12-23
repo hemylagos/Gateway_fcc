@@ -123,6 +123,16 @@ La regla es la misma en todos los casos: **dos activas, se cambia el cliente, se
 
 Cada paso es un cambio en la base: el gateway lo aplica solo, sin reiniciar, en todas las réplicas.
 
+## Qué recibe FCC con la cola de entrada
+
+Solo cuando la cola esté encendida (AV-24 y AV-25). FCC recibe el mismo `POST`, con la misma ruta, cuerpo, firma y encabezados `X-Fcc-*`. Cambia lo siguiente:
+
+- **Puede llegar repetido.** Si algo se corta antes de confirmar, se entrega otra vez. FCC tiene que descartarlo por el id del mensaje.
+- **Responder `2xx` apenas el mensaje esté guardado**, sin esperar adjuntos ni al bot. FCC recibe como máximo 8 a la vez: si tarda 500 ms, son unos 15 por segundo; si tarda 2 s, unos 4.
+- **`GET /health` decide.** Ante un `500`, `502`, `504` o más de 30 segundos sin respuesta: si `/health` da `2xx`, el problema es el mensaje y tras 5 intentos va a fallidos; si no, el worker espera a FCC sin límite. Si `/health` no existe, un mensaje malo frena su cola.
+- **Un `4xx` manda el mensaje a fallidos** sin repetirlo. Para pedir espera, FCC responde `429` o `503`.
+- **`X-Fcc-Tenant-Status` y `X-Fcc-Limit-State` son los del momento en que llegó.** Si el mensaje esperó en la cola, el negocio pudo cambiar de estado después.
+
 ## Rol de escritura `fcc_edge_admin`
 
 Con este rol FCC guarda los negocios, sus números y sus conexiones de salida (AV-22). Está en `poc/db/migraciones/005-fcc-edge-admin.sql`; la contraseña es `FCC_EDGE_ADMIN_PASSWORD` del `.env`.

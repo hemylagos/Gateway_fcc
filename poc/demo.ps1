@@ -10,6 +10,7 @@ $client.Timeout = [TimeSpan]::FromSeconds(10)
 $LB = 'http://localhost:8080'
 $A  = 'http://localhost:8081'
 $B  = 'http://localhost:8082'
+$ECO = 'http://localhost:8090'
 # Secretos: se leen del archivo .env (no se sube a git). Ver crear-env.ps1.
 . (Join-Path $PSScriptRoot 'env.ps1')
 $Secrets = Read-DotEnv
@@ -39,10 +40,24 @@ function Send-Edge {
         $text = $res.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         $json = $null
         try { $json = $text | ConvertFrom-Json } catch { }
+        if ($json.status -eq 'queued') { $json = Recibido-EnFcc $json }
         return [pscustomobject]@{ Status = [int]$res.StatusCode; Text = $text; Json = $json; Headers = $res.Headers }
     } catch {
         return [pscustomobject]@{ Status = 0; Text = $_.Exception.Message; Json = $null; Headers = $null }
     }
+}
+
+# Con la cola de entrada encendida, Meta recibe "queued" y el worker entrega después: se le pregunta a echo qué recibió.
+function Recibido-EnFcc($Json) {
+    $limite = (Get-Date).AddSeconds(5)
+    do {
+        try {
+            $lista = $client.GetStringAsync("$ECO/_prueba/recibidos?traza=$($Json.traceId)").GetAwaiter().GetResult() | ConvertFrom-Json
+            if ($lista) { return @($lista)[-1] }
+        } catch { return $Json }     # echo está apagado
+        Start-Sleep -Milliseconds 50
+    } while ((Get-Date) -lt $limite)
+    return $Json
 }
 
 function Hmac([string]$Secret, [string]$Data, [string]$Algo = 'sha256') {
@@ -322,6 +337,9 @@ Psql "delete from edge.route where route_id in ('api-v2-preview','ruta-rota');"
 # ---------------------------------------------------------------------------
 Section 'Límites del plan entre réplicas (CA-07, CA-08)'
 Start-Sleep -Seconds 1
+# El límite se cuenta por minuto de reloj: si está por cambiar, las llamadas caerían en dos minutos y no lo pasarían.
+$seg = [DateTimeOffset]::UtcNow.Second
+if ($seg -ge 50) { Start-Sleep -Seconds (61 - $seg) }
 $codes = @()
 for ($i = 1; $i -le 6; $i++) {
     $target = if ($i % 2) { $A } else { $B }
@@ -483,8 +501,14 @@ Check 'Tras la reconexión, ambas réplicas vuelven a la misma versión' ($sa.co
 Compose stop echo
 $b503 = Meta-Body '100000000000001'
 $r = Send-Edge POST "$LB/webhooks/meta" $b503 (Meta-Headers $b503)
-Check 'Con la ingesta caída, Meta recibe 503 para que reintente' ($r.Status -eq 503) "$($r.Status) $($r.Text)"
+$conCola = $r.Json.status -eq 'queued'
+if (-not $conCola) { Check 'Con la ingesta caída, Meta recibe 503 para que reintente' ($r.Status -eq 503) "$($r.Status) $($r.Text)" }
 Compose start echo
+if ($conCola) {
+    $llego = $null; $deadline = (Get-Date).AddSeconds(60)
+    do { Start-Sleep -Milliseconds 500; $llego = Recibido-EnFcc $r.Json } while (-not $llego.backend -and (Get-Date) -lt $deadline)
+    Check 'Con la ingesta caída, Meta recibe 200 y el mensaje llega cuando FCC vuelve' ($r.Status -eq 200 -and $llego.backend) "$($r.Status) $($r.Text)"
+}
 $deadline = (Get-Date).AddSeconds(30)
 do { Start-Sleep -Milliseconds 500; $bx = Meta-Body '100000000000001'; $r = Send-Edge POST "$LB/webhooks/meta" $bx (Meta-Headers $bx) } while ($r.Status -ne 200 -and (Get-Date) -lt $deadline)
 

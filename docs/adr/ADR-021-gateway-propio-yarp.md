@@ -49,7 +49,7 @@ El plan v1.2 asigna al grupo «Gateway e ingesta» tanto responsabilidades de pr
 | Límites del plan (rate limiting) | ✔ | | |
 | Asignar / propagar correlación (`traceparent`) | ✔ | ✔ propaga | ✔ propaga |
 | Registro de tráfico (metadatos, cuerpo opcional) | ✔ | | |
-| Guardar en inbox antes del 200 (ADR-006) | | ✔ | |
+| Guardar el webhook de Meta antes del 200 (ADR-006), en una cola durable | ✔ | | |
 | Idempotencia por id de mensaje (`wamid`, etc.) | | ✔ | |
 | Debounce por contacto, turno agrupado | | ✔ | |
 | Adjuntos a S3, notas de voz a transcripción | | ✔ | |
@@ -57,6 +57,15 @@ El plan v1.2 asigna al grupo «Gateway e ingesta» tanto responsabilidades de pr
 | Autorización de negocio (qué recurso puede tocar) | | | ✔ |
 
 Regla: **el gateway no conoce el dominio**. Lee, como máximo, los campos mínimos para resolver el tenant (ver D3). Si una regla necesita entender una conversación, un contacto o una orden, no va en el gateway.
+
+*** (`CAMBIOS-GATEWAY-12.md`).** Guardar antes del 200 era de la ingesta y pasa al gateway: así un mensaje no se pierde ni llega tarde aunque FCC esté caído o lento.
+
+- El gateway guarda el envío de Meta tal como llegó en una cola durable (RabbitMQ en la prueba de concepto) y responde 200 solo cuando la cola confirma. Si no confirma, 503 y Meta reintenta.
+- La regla de arriba se mantiene. Además de los campos de D3, lee el id del cliente **solo** para que sus mensajes vayan siempre a la misma cola y lleguen en orden. No lo registra.
+- La ingesta conserva la idempotencia, los adjuntos y la traducción.
+- Los mensajes que FCC rechace van a una cola de fallidos y **no se borran solos** (Rubén, 2026-12-22).
+- En AWS se decidirá entre RabbitMQ administrado y SQS. Para el gateway solo cambia la clase detrás de `IColaEntrada`.
+- **Estado:** guardar en la cola está hecho y apagado por defecto (AV-24). Mientras esté apagada, el 200 lo sigue dando FCC. La entrega desde la cola (rol `delivery`, D6) y el reenvío de fallidos también están hechos (AV-25 y AV-26). Antes de encenderla con FCC, faltan los pendientes de FCC de `CAMBIOS-GATEWAY-12.md` y la prueba de punta a punta (AV-07).
 
 ### D3. Resolución del tenant según el tipo de tráfico
 
@@ -142,6 +151,7 @@ Además:
 ### D6. Modo de salida
 
 - Mismo código base (`Fcc.Gateway`), **despliegue separado** con rol `egress`, para que entrada y salida escalen y fallen de forma independiente.
+- **Tercer rol, `delivery` (2026-12-22, AV-25):** mismo binario en su propio contenedor. Toma los webhooks de Meta de la cola (D2) y los entrega a FCC. No publica rutas, solo salud y estado.
 - La salida **no usa el ruteo estático de YARP**: los destinos son dinámicos por tenant y conector. Se usa `HttpClient` con `Microsoft.Extensions.Http.Resilience` (o `IHttpForwarder` de YARP para el reenvío) con:
   - Credenciales del cliente inyectadas desde **AWS Secrets Manager** (caché con TTL corto), nunca visibles para el conector.
   - **Reintentos solo** en métodos idempotentes o cuando la llamada lleva `Idempotency-Key`. Un POST de Orden o Pago sin clave **no se reintenta**.
