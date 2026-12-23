@@ -62,6 +62,7 @@ services:
       - ./db/migraciones/003-salida.sql:/fcc/003-salida.sql:ro
       - ./db/migraciones/004-salida-oauth2-hmac.sql:/fcc/004-salida-oauth2-hmac.sql:ro
       - ./db/migraciones/005-fcc-edge-admin.sql:/fcc/005-fcc-edge-admin.sql:ro
+      - ./db/migraciones/006-reconoce-idempotencia.sql:/fcc/006-reconoce-idempotencia.sql:ro
       - ./db/salida-demo.sql:/fcc/salida-demo.sql:ro
     ports: ["127.0.0.1:${EDGE_DB_PORT:-55432}:5432"]   # solo esta máquina
     healthcheck:

@@ -119,6 +119,13 @@ do {
     if ($ra.Status -eq 200 -and $rb.Status -eq 200) { break }
     Start-Sleep -Milliseconds 500
 } while ((Get-Date) -lt $deadline)
+# El balanceador también: tras recrear los gateways tarda unos segundos en saber sus IP nuevas, y mientras tanto puede
+# mandar a gateway-out, que responde 404 aquí. La entrada responde 403 a un verify_token incorrecto. Cinco seguidas: hay dos réplicas.
+$seguidas = 0
+while ($seguidas -lt 5 -and (Get-Date) -lt $deadline) {
+    if ((Send-Edge GET "$LB/webhooks/meta?hub.mode=subscribe&hub.verify_token=malo").Status -eq 403) { $seguidas++ }
+    else { $seguidas = 0; Start-Sleep -Milliseconds 500 }
+}
 Check 'Las dos réplicas están listas' ($ra.Status -eq 200 -and $rb.Status -eq 200) "$($ra.Status) / $($rb.Status)"
 
 # ---------------------------------------------------------------------------
@@ -455,12 +462,22 @@ insert into edge.outbound_connection (tenant_id, conexion, base_url, auth_strate
     $r = Esperar-Salida { param($x) $x.Json.authorizationSha256 -eq $h2 }
     Check 'FCC cambia la credencial y el ERP recibe la nueva' ($r.Status -eq 200 -and $r.Json.authorizationSha256 -eq $h2) "$($r.Status) $err"
 
+    # CAMBIOS-GATEWAY-13: marcar que el sistema reconoce Idempotency-Key no desconecta la credencial.
+    function Dato-Conexion([string]$Columnas) { return Psql-Fcc "select $Columnas from edge.outbound_connection where tenant_id = '$TenantA' and conexion = 'fcc-demo';" }
+    $antes = Dato-Conexion 'secret_ref, es_sistema_prueba'
+    $err = Psql-Fcc "update edge.outbound_connection set reconoce_idempotencia = true where tenant_id = '$TenantA' and conexion = 'fcc-demo';"
+    $ahora = Dato-Conexion 'secret_ref, es_sistema_prueba, reconoce_idempotencia'
+    $r = Send-Edge GET "$OUT/salida/fcc-demo/api/x" $null (Salida-Headers)
+    Check 'FCC marca reconoce_idempotencia y la credencial se conserva' ($ahora -eq "$antes|t" -and $r.Status -eq 200) "$ahora $($r.Status) $err"
+
     $err = Psql-Fcc 'select value from edge.dev_secret;'
     Check 'FCC no puede leer las credenciales guardadas' (-not $script:PsqlFccOk -and $err -like '*permission denied for table dev_secret*') $(if ($script:PsqlFccOk) { 'pudo leerlas' } else { $err })
 
     $err = Psql-Fcc "update edge.outbound_connection set base_url = 'http://echo:8080/otro' where tenant_id = '$TenantA' and conexion = 'fcc-demo';"
     $r = Esperar-Salida { param($x) $x.Status -eq 409 }
     Check 'Si FCC cambia el destino, la credencial se desconecta -> 409' ($r.Status -eq 409 -and $r.Json.error -eq 'invalid_connection') "$($r.Status) $err"
+    $ahora = Dato-Conexion 'reconoce_idempotencia'
+    Check 'Si FCC cambia el destino, reconoce_idempotencia vuelve a false' ($ahora -eq 'f') $ahora
     $err = Psql-Fcc "update edge.outbound_connection set active = false where tenant_id = '$TenantA' and conexion = 'fcc-demo';"
     $r = Esperar-Salida { param($x) $x.Status -eq 404 }
     Check 'Conexión desactivada -> 404 unknown_connection' ($r.Status -eq 404 -and $r.Json.error -eq 'unknown_connection') "$($r.Status) $err"

@@ -335,13 +335,100 @@ public partial class SalidaTests
         await using var e = await Escenario.CrearAsync();
         e.Responder = (ctx, n) => { ctx.Response.StatusCode = n == 0 ? 503 : 200; return Task.CompletedTask; };
 
-        var r = await e.LlamarAsync(HttpMethod.Post, "/salida/erp/api/pedidos", body: """{"total":10}""",
+        var r = await e.LlamarAsync(HttpMethod.Post, "/salida/idem/api/pedidos", body: """{"total":10}""",
             headers: h => h.Add("Idempotency-Key", "pedido-123"));
 
+        // La conexión "idem" tiene reconoce_idempotencia.
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Equal(2, e.Recibidas.Count);
         Assert.All(e.Recibidas, x => Assert.Equal("pedido-123", x.Headers["Idempotency-Key"]));
         Assert.All(e.Recibidas, x => Assert.Equal("""{"total":10}""", x.Body));
+    }
+
+    // ---------------------------------------------------------------- no repetir un pedido (CAMBIOS-GATEWAY-13)
+
+    [Theory]
+    [InlineData("lento", "POST", true, 1)]
+    [InlineData("lento", "PUT", true, 1)]
+    [InlineData("lento", "PATCH", true, 1)]
+    [InlineData("lento", "DELETE", true, 1)]
+    [InlineData("lento-idem", "POST", true, 3)]
+    [InlineData("lento-idem", "DELETE", true, 3)]
+    [InlineData("lento-idem", "POST", false, 1)]     // sin la clave, el sistema no puede reconocer el repetido
+    [InlineData("lento", "GET", false, 3)]
+    public async Task Si_el_sistema_tarda_solo_se_repite_lo_que_reconoce(string conexion, string metodo, bool conClave, int llegan)
+    {
+        await using var e = await Escenario.CrearAsync();
+        e.Responder = async (ctx, _) => await Task.Delay(3000, ctx.RequestAborted);
+
+        var r = await e.LlamarAsync(new HttpMethod(metodo), $"/salida/{conexion}/api/pedidos",
+            h => { if (conClave) h.Add("Idempotency-Key", "pedido-123"); });
+
+        Assert.Equal("upstream_timeout", Header(r, "X-Fcc-Error"));
+        Assert.Equal(llegan, e.Recibidas.Count);
+        if (conClave) Assert.All(e.Recibidas, x => Assert.Equal("pedido-123", x.Headers["Idempotency-Key"]));
+    }
+
+    [Theory]
+    [InlineData("erp", "POST", "{}", 1)]
+    [InlineData("erp", "POST", null, 1)]
+    [InlineData("erp", "DELETE", null, 1)]            // sin cuerpo, .NET lo mandaba 4 veces por su cuenta
+    [InlineData("idem", "DELETE", null, 3)]
+    public async Task Si_el_sistema_corta_sin_responder_solo_se_repite_lo_que_reconoce(string conexion, string metodo, string? cuerpo, int llegan)
+    {
+        await using var e = await Escenario.CrearAsync();
+        e.Responder = (ctx, _) => { ctx.Abort(); return Task.CompletedTask; };
+
+        var r = await e.LlamarAsync(new HttpMethod(metodo), $"/salida/{conexion}/api/pedidos/1",
+            h => h.Add("Idempotency-Key", "pedido-123"), body: cuerpo);
+
+        Assert.Equal("upstream_unreachable", Header(r, "X-Fcc-Error"));
+        Assert.Equal(llegan, e.Recibidas.Count);
+    }
+
+    [Theory]
+    [InlineData(502)]
+    [InlineData(503)]
+    [InlineData(504)]
+    public async Task Un_50x_con_clave_no_se_repite_si_el_sistema_no_la_reconoce(int codigo)
+    {
+        await using var e = await Escenario.CrearAsync();
+        e.Responder = (ctx, _) => { ctx.Response.StatusCode = codigo; return Task.CompletedTask; };
+
+        var r = await e.LlamarAsync(HttpMethod.Post, "/salida/erp/api/pedidos", h => h.Add("Idempotency-Key", "pedido-123"), body: "{}");
+
+        Assert.Equal(codigo, (int)r.StatusCode);
+        Assert.Equal("pedido-123", Assert.Single(e.Recibidas).Headers["Idempotency-Key"]);
+    }
+
+    [Fact]
+    public async Task Un_POST_que_no_pudo_abrir_la_conexion_se_reintenta()
+    {
+        await using var e = await Escenario.CrearAsync();
+
+        var r = await e.LlamarAsync(HttpMethod.Post, "/salida/sin-tls/api/pedidos", body: "{}");
+
+        Assert.Equal("upstream_unreachable", Header(r, "X-Fcc-Error"));
+        Assert.Equal(3, e.ConexionesAlErp);
+        Assert.Empty(e.Recibidas);
+    }
+
+    [Theory]
+    [InlineData(HttpRequestError.NameResolutionError, true)]
+    [InlineData(HttpRequestError.ConnectionError, true)]
+    [InlineData(HttpRequestError.SecureConnectionError, true)]
+    [InlineData(HttpRequestError.ResponseEnded, false)]
+    [InlineData(HttpRequestError.InvalidResponse, false)]
+    [InlineData(HttpRequestError.Unknown, false)]
+    public void Solo_un_fallo_al_conectar_asegura_que_no_llego_nada(HttpRequestError error, bool esperado) =>
+        Assert.Equal(esperado, SalidaHandler.SinConexion(new HttpRequestException(error)));
+
+    [Fact]
+    public async Task Un_puerto_cerrado_cuenta_como_fallo_al_conectar()
+    {
+        using var cliente = SsrfGuard.CreateClient(sistemaPrueba: true);
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => cliente.PostAsync("http://127.0.0.1:9/", new StringContent("{}")));
+        Assert.True(SalidaHandler.SinConexion(ex));
     }
 
     [Fact]
@@ -686,6 +773,9 @@ public partial class SalidaTests
                 C("otro-host", "https://erp.ejemplo.com", ["otro.ejemplo.com"], false),
                 C("sin-https", "http://erp.ejemplo.com", ["erp.ejemplo.com"], false),
                 C("por-dns", $"https://localhost:{erpPort}", ["localhost"], false),
+                C("idem", erp, ["127.0.0.1"], true) with { ReconoceIdempotencia = true },
+                C("lento-idem", erp, ["127.0.0.1"], true, timeout: 300) with { ReconoceIdempotencia = true },
+                C("sin-tls", $"https://127.0.0.1:{erpPort}", ["127.0.0.1"], true),   // el ERP falso solo habla http
                 C("apagado", "http://127.0.0.1:9", ["127.0.0.1"], true),
                 O("con-oauth", erp, tokenUrl, ["127.0.0.1"], true),
                 O("oauth-post", erp, tokenUrl, ["127.0.0.1"], true, enFormulario: true),

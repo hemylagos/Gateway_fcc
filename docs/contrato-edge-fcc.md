@@ -2,7 +2,7 @@
 
 El gateway no tiene base de datos propia de clientes. Lee el esquema `edge` de PostgreSQL y se actualiza solo cuando algo cambia (ADR-021 D5): cada cambio sube `edge.config_version` y avisa a las réplicas con `pg_notify`. Este documento dice qué tablas hay, quién escribe cada una, qué columnas son obligatorias y qué pasa si un dato está mal.
 
-**El código que llena las tablas es de FCC.** Aquí solo está el contrato. Fuente: `poc/db/init.sql` y `poc/db/migraciones/` (`003` a `005`), revisados contra el código del gateway el 2026-12-21 (`CAMBIOS-GATEWAY-8.md`, 3.6).
+**El código que llena las tablas es de FCC.** Aquí solo está el contrato. Fuente: `poc/db/init.sql` y `poc/db/migraciones/` (`003` a `006`), revisados contra el código del gateway el 2026-12-21 (`CAMBIOS-GATEWAY-8.md`, 3.6).
 
 ## Resumen
 
@@ -82,6 +82,7 @@ FCC genera la clave, se la muestra al negocio una sola vez y guarda solo el hash
 | `timeout_ms` | No (5000) | De 100 a 30 000 |
 | `timeouts_contrato` | No (`{}`) | Tiempo por contrato, p. ej. `{"productos": 8000}` |
 | `es_sistema_prueba` | No (`false`) | **Solo la pone el operador.** `true` solo para simuladores: permite `http://` e IP privadas |
+| `reconoce_idempotencia` | No (`false`) | `true` solo si el sistema del negocio descarta un repetido por su `Idempotency-Key`. Ver «Cuándo repite el gateway una llamada» (migración `006`) |
 | `active` | No (`true`) | `false`: `404 unknown_connection` |
 
 **Qué valida el gateway:**
@@ -91,6 +92,20 @@ FCC genera la clave, se la muestra al negocio una sola vez y guarda solo el hash
 - **Se rechaza cada llamada** con `403 destination_blocked`, para que FCC vea la causa, si: es `http://` en una conexión que no es de prueba; el host no está en `allowed_hosts`; el destino es una IP interna o de metadatos. **`token_url` pasa por la misma revisión**: su host también tiene que estar en `allowed_hosts`.
 - **`502 token_unavailable`** si el servidor de tokens de `oauth2_cc` no responde o no da un token.
 - **`500 internal_error`** si falla el propio gateway. Como todo error del gateway, trae `X-Fcc-Error`, y el `traceId` sirve para buscarlo en el registro.
+
+**Cuándo repite el gateway una llamada** (hasta 2 veces más, con espera creciente):
+
+| Llamada | `reconoce_idempotencia = false` | `= true` y con `Idempotency-Key` |
+|---|---|---|
+| GET o HEAD | Ante tiempo agotado, conexión cortada, `502`, `503`, `504` o si no se pudo conectar | Igual |
+| POST, PUT, PATCH o DELETE: no se pudo abrir la conexión (DNS, TCP o TLS) | Se repite: no llegó nada | Se repite |
+| POST, PUT, PATCH o DELETE: tiempo agotado, conexión cortada, `502`, `503` o `504` | **No se repite** | Se repite |
+
+- **Con `true` pero sin `Idempotency-Key`**, se trata como `false`.
+- **`Idempotency-Key` siempre llega al sistema**, en los dos casos.
+- **Un tiempo agotado al conectar cuenta como tiempo agotado:** no se distingue de un sistema que recibió la llamada y tardó.
+- **Con `oauth2_cc`, un `401` se repite una vez** con un token nuevo, en cualquier método: el sistema no hizo nada.
+- **Ante `upstream_timeout` o `upstream_unreachable`, o un `502`, `503` o `504` del sistema, en una llamada que crea o cambia algo, FCC no debe repetir sin revisar antes:** el sistema pudo haberla hecho. `upstream_unreachable` cubre tanto «no se pudo conectar» como «se cortó a la mitad».
 
 ### `edge.dev_secret` (solo en local)
 
@@ -163,6 +178,7 @@ Lo que FCC tiene que tener en cuenta:
 - **Quita los espacios y saltos de línea de los extremos** antes de guardar la clave. Una clave `bearer` o `api_key` solo admite caracteres ASCII visibles y espacios; `basic` y `oauth2_cc` no admiten saltos de línea. Si no, la conexión queda en `409 invalid_connection`.
 - **Si cambia `base_url`, `allowed_hosts`, `auth_strategy` o `auth_settings`, la credencial se desconecta** y hay que escribirla de nuevo. Así nadie puede apuntar la conexión a su propio servidor y recibir la clave. La pantalla debe avisarlo.
 - **Ese cambio también quita `es_sistema_prueba`.** Una conexión a un simulador local (`http://` o IP interna) queda en `403 destination_blocked` hasta que el operador la marque otra vez.
+- **Si cambia `base_url`, `reconoce_idempotencia` vuelve a `false`**, aunque el mismo `update` la ponga en `true`: el sistema nuevo quizá no reconoce la clave. Se enciende después, en otro `update`. Cambiar solo `reconoce_idempotencia` no desconecta la credencial.
 - **La clave desconectada sigue guardada** hasta que se escriba otra o se borre la conexión.
 - **En AWS**, las dos funciones son el único punto que cambia: guardarán en Secrets Manager.
 

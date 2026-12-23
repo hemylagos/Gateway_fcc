@@ -154,7 +154,7 @@ Además:
 - **Tercer rol, `delivery` (2026-12-22, AV-25):** mismo binario en su propio contenedor. Toma los webhooks de Meta de la cola (D2) y los entrega a FCC. No publica rutas, solo salud y estado.
 - La salida **no usa el ruteo estático de YARP**: los destinos son dinámicos por tenant y conector. Se usa `HttpClient` con `Microsoft.Extensions.Http.Resilience` (o `IHttpForwarder` de YARP para el reenvío) con:
   - Credenciales del cliente inyectadas desde **AWS Secrets Manager** (caché con TTL corto), nunca visibles para el conector.
-  - **Reintentos solo** en métodos idempotentes o cuando la llamada lleva `Idempotency-Key`. Un POST de Orden o Pago sin clave **no se reintenta**.
+  - **Reintentos solo** en GET y HEAD, o cuando la llamada lleva `Idempotency-Key` **y el sistema del negocio la reconoce** (`reconoce_idempotencia` en su conexión, apagado por defecto). Lo demás solo se reintenta si no se pudo abrir la conexión, porque no llegó nada: un sistema que ignora la clave crearía dos pedidos (2026-12-23, AV-27).
   - *Circuit breaker* por `(tenant, destino)`.
   - *Bulkhead*: límite de concurrencia y pool de conexiones por tenant, para que un ERP lento no agote el gateway para los demás.
   - Tiempos máximos por contrato y operación.

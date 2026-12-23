@@ -2,9 +2,9 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`) y `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. `dotnet test Fcc.Gateway.Poc.slnx`: **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26), sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`), `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`) y `CAMBIOS-GATEWAY-13.md` (sobre `733ff04`).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28, sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -62,6 +62,8 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-24 | 2026-12-22 | Cola de entrada con RabbitMQ: guardar antes de responder a Meta (apagada) | ✅ |
 | AV-25 | 2026-12-23 | Worker que entrega a FCC desde la cola (rol `delivery`) | ✅ |
 | AV-26 | 2026-12-23 | Mensajes fallidos, reenvío, estado y medición | ✅ |
+| AV-27 | 2026-12-23 | La salida no repite un pedido o un ticket (`reconoce_idempotencia`) | ✅ |
+| AV-28 | 2026-12-23 | nginx tardaba hasta 30 segundos en ver las IP nuevas de los gateways | ✅ |
 
 ---
 
@@ -691,6 +693,34 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
 - **Archivos:** `Entrega/Reenvio.cs`, `poc/reenviar-fallidos.ps1`, `poc/cola/medir.cs`, `poc/cola/iniciar.sh`, `poc/demo.ps1`, README, contrato, guía, ADR-021 y SPEC-008.
 - **Estado:** ✅ La demo pasó dos veces seguidas en el stack con la cola apagada: 73 de 73 (2026-12-23).
 
+## Avance 13: `CAMBIOS-GATEWAY-13.md`
+
+### AV-27 · No repetir un pedido o un ticket
+- **Problema:** la salida repetía toda llamada con `Idempotency-Key`, también si el sistema del negocio no contestó a tiempo. Muchos sistemas ignoran esa clave: si uno tardaba más que el límite, quedaban dos tickets o dos pedidos.
+- **Corrección:** dato nuevo por conexión, `reconoce_idempotencia`, en `false` por defecto (migración `006`). Con `false`, un POST, PUT, PATCH o DELETE solo se repite si no se pudo abrir la conexión. La tabla completa está en el contrato. La clave se sigue mandando al sistema.
+- **Ajustes al documento:**
+  1. **DELETE sin cuerpo.** .NET lo repite por su cuenta si el sistema corta la conexión sin responder: una llamada llegaba 4 veces. Ahora va con un cuerpo vacío (`Content-Length: 0`) y llega una.
+  2. **Si FCC cambia `base_url`, `reconoce_idempotencia` vuelve a `false`:** el sistema nuevo quizá no reconoce la clave. Va en un trigger aparte, para que volver a correr la `005` no lo quite.
+  3. **Un tiempo agotado al conectar no se repite.** .NET da el mismo error que cuando el sistema recibió la llamada y tardó.
+- **A tener en cuenta:**
+  - **La migración va antes de levantar la versión nueva:** sin la columna, `gateway-out` no puede leer su configuración.
+  - **Un GET que se corta sin respuesta** también lo repite .NET, además del gateway. No crea nada y queda como estaba.
+  - **`upstream_unreachable` no distingue** «no se pudo conectar» de «se cortó a la mitad». El contrato pide a FCC no repetir sin revisar. Distinguirlos necesita un código nuevo: lo decide Rubén.
+- **Archivos:** `poc/db/migraciones/006-reconoce-idempotencia.sql` (nuevo), `poc/db/init.sh`, `poc/docker-compose.yml`, `Salida/SalidaHandler.cs`, `Edge/EdgeModels.cs`, `Edge/EdgeConfigLoader.cs`, `poc/demo.ps1`, README, contrato, guía y ADR-021. Pruebas: `SalidaTests.cs`.
+- **Verificación:** 23 casos nuevos; `dotnet test`: **362 de 362**. Se metieron 4 errores a propósito en una copia y las pruebas los detectaron. En copias aisladas del stack:
+  - **La demo pasó dos veces seguidas, 75 de 75**, con 2 comprobaciones nuevas.
+  - **La migración corrió dos veces** sobre una base creada con `733ff04`; conservó los datos y el esquema quedó idéntico al de una base nueva.
+  - **Con los reintentos reales:** ante un `503`, un POST con clave volvió en 20 ms con `false` (sin repetir) y en 742 ms con `true`. Con el puerto cerrado se repitió en los dos casos.
+- **Estado:** ✅ La demo pasó dos veces seguidas en el stack: 75 de 75 (2026-12-23).
+
+### AV-28 · nginx tardaba hasta 30 segundos en ver las IP nuevas
+- **Problema:** al correr la demo justo después de `docker compose up -d --build`, `/webhooks/meta` daba `404`. nginx mandaba los webhooks a `gateway-out`.
+- **Causa:** mientras se recrean los gateways, el DNS de Docker falla un momento. nginx sigue entonces con las IP viejas y vuelve a preguntar a los 30 segundos (`resolver_timeout` de fábrica), no a los 5 de AV-18. Docker reparte de nuevo las IP, y una vieja podía ser ya la de `gateway-out`, que no atiende webhooks. No tiene relación con AV-27.
+- **Corrección:** `resolver_timeout 2s`. nginx responde `404` a `/salida`, para que la salida no quede expuesta por el balanceador ni un momento. La demo espera a que el balanceador llegue a la entrada antes de empezar.
+- **Archivos:** `poc/nginx.conf` y `poc/demo.ps1`.
+- **Verificación:** se reprodujo con las IP cambiadas a propósito: con la configuración anterior, `404` durante 25 segundos; con la nueva, hasta 3 segundos. En una copia aislada, la demo pasó 75 de 75 recién recreados los gateways.
+- **Estado:** ✅ La demo pasó dos veces seguidas en el stack: 75 de 75 (2026-12-23).
+
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
@@ -698,6 +728,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 |---|---|---|---|
 | Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Nosotros, con FCC corriendo | ⏸ se omite por ahora (decidido el 2026-12-22) |
 | Encender la cola de entrada con FCC | Los 4 pendientes de FCC de `CAMBIOS-GATEWAY-12.md`, AV-07, y saber cuánto tarda FCC en responder y cuántos mensajes llegan en la hora pico | FCC y Rubén | ➡ FCC |
+| FCC vuelve a `Idempotency-Key` | Hoy la manda como `X-Idempotency-Key` para evitar el repetido. Con AV-27 ya puede volver, y encender `reconoce_idempotencia` solo en los sistemas que la reconocen | FCC | ➡ FCC |
 | CA-18: estado de la última recarga | `lastReload` en `/edge/status` y un aviso por elemento excluido nuevo (`CAMBIOS-GATEWAY-8.md`, 3.1) | Nosotros | ✅ hecho en AV-11 |
 | CA-12: arranque sin PostgreSQL | Fallar de forma ordenada (`/readyz` 503 `no_config`), sin caché en disco, porque guardaría los secretos (3.2). Rubén lo confirmó | Nosotros | ✅ hecho en AV-13 |
 | CA-13: enmascarado | `Logging/Enmascarado.cs` con sus pruebas (3.3). S3 queda para la fase de AWS | Nosotros | ✅ hecho en AV-12 (S3, fase AWS) |
@@ -718,7 +749,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-27 · Título corto
+### AV-29 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

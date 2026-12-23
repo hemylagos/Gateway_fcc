@@ -200,7 +200,7 @@ Y para dejarlo normal, el mismo comando con `-Body '{}'`.
 
 | ✓ | Criterio | Cómo | Resultado esperado |
 |---|---|---|---|
-| ☐ | La demo pasa con la cola encendida | `.\demo.ps1` | 73 OK, 0 con falla |
+| ☐ | La demo pasa con la cola encendida | `.\demo.ps1` | 75 OK, 0 con falla |
 | ☐ | FCC caído | `docker compose stop echo`, `Probar-Meta`, `docker compose start echo` | Meta recibe `200` con `status: queued`. En `http://localhost:8084/edge/status`, `fccDisponible: false`; al volver FCC, el mensaje se entrega en menos de un minuto |
 | ☐ | RabbitMQ caído | `docker compose --profile cola stop rabbitmq`, `Probar-Meta`, y luego `start` | `503 queue_unavailable`; `Probar-Api` sigue en `200` |
 | ☐ | FCC rechaza todo | `codigo` 401 y varios `Probar-Meta` | Van a fallidos; al quinto seguido, `detenida: true` y prueba uno por minuto |

@@ -41,7 +41,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-22 (`CAMBIOS-GATEWAY-12.md`, etapa 1):** los webhooks de Meta se pueden guardar en RabbitMQ antes de responder (AV-24). Nace **apagado** y no cambia nada hasta encenderlo. Ver [Cola de entrada](#cola-de-entrada-opcional). `dotnet test` tenía 306 pruebas.
 
-**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-12.md`, etapas 2 a 4):** el worker `gateway-entrega` entrega a FCC lo que está en la cola (AV-25), y los mensajes que FCC no acepta quedan en fallidos y se reenvían con `reenviar-fallidos.ps1` (AV-26). Todo sigue apagado por defecto. La demo pasa 73 de 73 con la cola apagada y encendida. `dotnet test`: **339 pruebas**.
+**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-12.md`, etapas 2 a 4):** el worker `gateway-entrega` entrega a FCC lo que está en la cola (AV-25), y los mensajes que FCC no acepta quedan en fallidos y se reenvían con `reenviar-fallidos.ps1` (AV-26). Todo sigue apagado por defecto. La demo pasa 73 de 73 con la cola apagada y encendida. `dotnet test` tenía 339 pruebas.
+
+**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-13.md`):** la salida ya no repite un pedido o un ticket si el sistema del negocio no reconoce `Idempotency-Key` (AV-27). Es un dato por conexión, `reconoce_idempotencia`, apagado por defecto. **Una base ya creada necesita la migración `006` antes de levantar esta versión.** La demo tiene 75 comprobaciones y `dotnet test`, **362 pruebas**.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -136,6 +138,13 @@ docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U postgres -d fc
 
 El archivo se lee dentro del contenedor, y no con `Get-Content`, porque Windows PowerShell 5.1 daña las tildes de los mensajes.
 
+**Base creada antes del 2026-12-24.** Agrega `reconoce_idempotencia` a las conexiones de salida (AV-27). No borra datos y se puede correr más de una vez. Va **antes** de levantar la versión nueva: sin esa columna, `gateway-out` no puede leer su configuración. Los avisos `NOTICE` son normales:
+
+```powershell
+Get-Content db\migraciones\006-reconoce-idempotencia.sql -Raw | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d fcc
+docker compose up -d --build
+```
+
 ### Cola de entrada (opcional)
 
 Con la cola encendida, el gateway guarda cada webhook de Meta en RabbitMQ y responde `200` solo cuando RabbitMQ confirma. Si no confirma en 2 segundos, responde `503 queue_unavailable` y Meta reintenta. Un worker aparte, `gateway-entrega`, se los entrega a FCC, uno a la vez por cola y en orden por cliente. `/hooks`, `/v1`, `/api` y `/hubs` no pasan por la cola.
@@ -228,7 +237,7 @@ src/Fcc.Gateway/
 src/Fcc.EchoBackend/                hace de ingesta, de API y de ERP en la demo: devuelve lo que recibió (de la credencial, solo su hash)
 db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
 db/init.sh                          pasa los secretos del .env a init.sql al crear la base
-db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida; 004: oauth2_cc y hmac; 005: rol fcc_edge_admin y credenciales)
+db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida; 004: oauth2_cc y hmac; 005: rol fcc_edge_admin y credenciales; 006: reconoce_idempotencia)
 db/salida-demo.sql                  clave de servicio de FCC (hash) y conexión erp-echo de la demo; lo corre init.sh
 db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180) y la conexión erp al simulador de ERP (5182)
 tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)

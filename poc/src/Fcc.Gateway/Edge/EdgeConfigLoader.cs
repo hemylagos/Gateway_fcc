@@ -201,18 +201,18 @@ public sealed class EdgeConfigLoader(
 
         // ---------- salida hacia el ERP (solo el rol egress: la entrada no guarda credenciales de ERP) ----------
         var outboundRows = new List<(Guid Tenant, string Conexion, string BaseUrl, string Strategy, string Settings, string? SecretRef,
-            string[] Hosts, int TimeoutMs, string ContractTimeouts, bool Prueba)>();
+            string[] Hosts, int TimeoutMs, string ContractTimeouts, bool Prueba, bool Idempotencia)>();
         var serviceKeys = new Dictionary<string, ServiceCredential>();
         if (configuration.IsEgress())
         {
             await using (var r = await Reader(conn, tx, """
                 select tenant_id, conexion, base_url, auth_strategy, auth_settings::text, secret_ref, allowed_hosts,
-                       timeout_ms, timeouts_contrato::text, es_sistema_prueba
+                       timeout_ms, timeouts_contrato::text, es_sistema_prueba, reconoce_idempotencia
                 from edge.outbound_connection where active
                 """, ct))
                 while (await r.ReadAsync(ct))
                     outboundRows.Add((r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
-                        r.IsDBNull(5) ? null : r.GetString(5), r.GetFieldValue<string[]>(6), r.GetInt32(7), r.GetString(8), r.GetBoolean(9)));
+                        r.IsDBNull(5) ? null : r.GetString(5), r.GetFieldValue<string[]>(6), r.GetInt32(7), r.GetString(8), r.GetBoolean(9), r.GetBoolean(10)));
 
             await using (var r = await Reader(conn, tx,
                 "select credential_id, key_hash, scope from edge.service_credential where active and scope = 'salida'", ct))
@@ -283,7 +283,7 @@ public sealed class EdgeConfigLoader(
             var llave = EdgeData.OutboundKey(o.Tenant, o.Conexion);
             if (connection is not null)
             {
-                outbound[llave] = connection;
+                outbound[llave] = connection with { ReconoceIdempotencia = o.Idempotencia };
                 continue;
             }
             outboundInvalidas.Add(llave);

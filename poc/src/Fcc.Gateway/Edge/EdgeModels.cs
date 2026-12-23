@@ -50,7 +50,8 @@ public sealed record OutboundConnection(
     IReadOnlyDictionary<string, int> ContractTimeouts,
     bool EsSistemaPrueba,
     OAuth2Settings? OAuth2 = null,  // solo oauth2_cc
-    HmacSettings? Hmac = null);     // solo hmac
+    HmacSettings? Hmac = null,      // solo hmac
+    bool ReconoceIdempotencia = false);   // su sistema descarta un repetido por su Idempotency-Key
 
 /// <summary>oauth2_cc: dónde y con qué se pide el token. El client_secret es OutboundConnection.Secret.</summary>
 public sealed record OAuth2Settings(Uri TokenUrl, string ClientId, string? Scope, bool SecretEnFormulario);

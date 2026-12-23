@@ -39,6 +39,10 @@ psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POST
   -v fcc_edge_admin_password="$FCC_EDGE_ADMIN_PASSWORD" \
   -f /fcc/005-fcc-edge-admin.sql
 
+# Si el sistema del negocio reconoce Idempotency-Key (CAMBIOS-GATEWAY-13).
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
+  -f /fcc/006-reconoce-idempotencia.sql
+
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname "${POSTGRES_DB:-fcc}" \
   -v fcc_service_key="$FCC_SERVICE_KEY" \
   -v erp_sim_key="$ERP_SIM_KEY" \

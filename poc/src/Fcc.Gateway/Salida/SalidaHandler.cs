@@ -210,9 +210,10 @@ public sealed class SalidaHandler(
         string? contrato, Func<int, string, Task> fail)
     {
         var method = ctx.Request.Method;
-        // 8. Solo se reintenta lo que se puede repetir sin efectos: GET, HEAD o con Idempotency-Key.
+        // 8. Se reintenta lo que se puede repetir sin efectos: GET, HEAD, o con Idempotency-Key si el sistema la reconoce
+        //    (CAMBIOS-GATEWAY-13). Lo demás, solo si no se pudo abrir la conexión: ver SinConexion.
         var retriable = HttpMethods.IsGet(method) || HttpMethods.IsHead(method)
-            || ctx.Request.Headers.ContainsKey("Idempotency-Key");
+            || (connection.ReconoceIdempotencia && ctx.Request.Headers["Idempotency-Key"].ToString().Length > 0);
         var timeoutMs = contrato is not null && connection.ContractTimeouts.TryGetValue(contrato, out var t) ? t : connection.TimeoutMs;
         var client = clients.For(connection);
         // 5. Traza propia hacia el ERP: no recibe la de FCC. La misma en todos los intentos.
@@ -262,6 +263,7 @@ public sealed class SalidaHandler(
             using var request = BuildRequest(ctx, connection, target, body, erpTraceparent, token);
             string? failure;
             string causa;
+            var sinConexion = false;
             try
             {
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
@@ -313,9 +315,10 @@ public sealed class SalidaHandler(
             {
                 failure = "upstream_unreachable";
                 causa = Causa(ex);
+                sinConexion = SinConexion(ex);
             }
 
-            if (retriable && attempt < options.MaxRetries)
+            if ((retriable || sinConexion) && attempt < options.MaxRetries)
             {
                 try { await BackoffAsync(attempt, ctx.RequestAborted); }
                 catch (OperationCanceledException) { return CallOutcome.Neutral; }
@@ -414,8 +417,10 @@ public sealed class SalidaHandler(
         string? token)
     {
         var request = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), target);
+        // DELETE lleva un cuerpo aunque esté vacío: sin él, .NET lo repite por su cuenta (hasta 4 envíos) si el sistema
+        // corta sin responder, y ese reintento no pasa por la regla 8.
         if (body.Length > 0 || HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method)
-            || HttpMethods.IsPatch(ctx.Request.Method))
+            || HttpMethods.IsPatch(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method))
             request.Content = new ByteArrayContent(body);
 
         foreach (var (name, value) in ctx.Request.Headers)
@@ -520,6 +525,15 @@ public sealed class SalidaHandler(
             if (e is SocketException or AuthenticationException or DestinationBlockedException) return $"{tipo}: {e.Message}";
         return tipo;
     }
+
+    /// <summary>
+    /// No se pudo abrir la conexión (DNS, TCP o TLS): al sistema no le llegó la llamada y se puede repetir.
+    /// Un tiempo agotado no entra, aunque fuera al conectar: no se distingue de un sistema que la recibió y tardó.
+    /// </summary>
+    public static bool SinConexion(Exception ex) => ex is HttpRequestException
+    {
+        HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError
+    };
 
     private static bool IsBlocked(Exception ex)
     {
