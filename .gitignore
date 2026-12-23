@@ -11,6 +11,7 @@ secrets*.json
 **/bin/
 **/obj/
 .vs/
+.vscode/
 *.user
 *.suo
 TestResults/

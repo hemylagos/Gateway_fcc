@@ -12,8 +12,20 @@
 --   JWT_DEV_SIGNING_KEY=<Jwt:Clave de los user-secrets de FCC, copiada a mano; 32 bytes o más o el gateway no arranca>
 -- y docker compose up -d gateway-a gateway-b. Mientras estén así, demo.ps1 falla en la parte de JWT: quítalas
 -- para volver a correrla. Nunca escribas la llave de FCC en el repositorio.
--- Para quitarlo: delete from edge.route where cluster_id = 'fcc'; delete from edge.cluster where cluster_id = 'fcc';
---                delete from edge.outbound_connection where conexion = 'erp';
+--
+-- Firma de Meta (CAMBIOS-GATEWAY-14): META_APP_SECRET del .env tiene que ser igual a WhatsApp:AppSecret de FCC. crear-env.ps1
+-- inventa una; si son distintas, el gateway rechaza todos los mensajes con 401 invalid_signature. Cópiala a mano al .env y corre
+-- docker compose up -d gateway-a gateway-b. La demo la lee del .env y sigue funcionando. Nunca la escribas en el repositorio.
+--
+-- Con esto cargado, /webhooks/meta va a FCC y demo.ps1 falla, porque espera las respuestas de echo. Antes de la demo:
+--   update edge.route set cluster_id = 'ingest' where route_id = 'meta-webhook';
+-- Para volver a FCC, carga este archivo otra vez.
+--
+-- Para quitarlo todo, en este orden. Sin la primera línea, la segunda borra también /webhooks/meta:
+--   update edge.route set cluster_id = 'ingest' where route_id = 'meta-webhook';
+--   delete from edge.route where cluster_id = 'fcc';
+--   delete from edge.cluster where cluster_id = 'fcc';
+--   delete from edge.outbound_connection where conexion = 'erp';
 begin;
 insert into edge.cluster (cluster_id, destinations, activity_timeout_ms)
 values ('fcc', '{"d1": "http://host.docker.internal:5180"}', 60000)
@@ -23,6 +35,10 @@ insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mo
   ('fcc-api',     'fcc', '/api/{**rest}',      null,     'none',           'api'),
   ('fcc-hubs',    'fcc', '/hubs/{**rest}',     null,     'none',           'api')
 on conflict (route_id) do nothing;
+-- Messenger, Instagram y WhatsApp por /webhooks/meta: la ruta ya existe (init.sql) y apunta a echo. Si alguien la borró, la repone.
+insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family) values
+  ('meta-webhook', 'fcc', '/webhooks/meta', '{POST}', 'meta_signature', 'meta_webhook')
+on conflict (route_id) do update set cluster_id = excluded.cluster_id;
 insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values
   ('whatsapp', 'phone_number', 'SIM-50400000000', '11111111-1111-1111-1111-111111111111'),
   ('whatsapp', 'phone_number', 'SIM-50400000001', '22222222-2222-2222-2222-222222222222')

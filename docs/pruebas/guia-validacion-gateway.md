@@ -167,7 +167,7 @@ Marca cada casilla cuando obtengas el resultado esperado.
 
 ### H. Salida hacia el ERP (rol `egress`, puerto 8083)
 
-En la demo, el ERP es el backend `echo` (conexión `erp-echo` del cliente A). Con FCC corriendo y `db/locales/fcc-local.sql` cargado, la conexión `erp` va al simulador de ERP de FCC.
+En la demo, el ERP es el backend `echo` (conexión `erp-echo` del cliente A). Con FCC corriendo y `db/locales/fcc-local.sql` cargado, la conexión `erp` va al simulador de ERP de FCC. Ese archivo también manda `/webhooks/meta` a FCC: antes de `demo.ps1` o de las pruebas de Meta de esta guía, regrésala a `echo` con el comando que trae el archivo.
 
 | ✓ | Criterio | Cómo | Resultado esperado |
 |---|---|---|---|

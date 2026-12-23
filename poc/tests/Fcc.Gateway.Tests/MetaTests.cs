@@ -19,6 +19,8 @@ public class MetaTests
             ["whatsapp:account:WABA"] = A,
             ["whatsapp:phone_number:NUM-A"] = A,
             ["whatsapp:phone_number:NUM-B"] = B,
+            ["messenger:account:PAGINA"] = A,
+            ["instagram:account:CUENTA"] = B,
         }.ToFrozenDictionary(),
         FrozenDictionary<string, InboundConnection>.Empty,
         FrozenDictionary<string, ApiCredential>.Empty,
@@ -56,6 +58,31 @@ public class MetaTests
     public void Numero_sin_registrar_responde_200_y_no_sigue()
     {
         var r = Verify(Message("NUM-X"));
+        Assert.Equal(200, r.StatusCode);
+        Assert.Equal("orphan_channel", r.Error);
+    }
+
+    private static string Aviso(string tipo, string cuenta) =>
+        $$$"""{"object":"{{{tipo}}}","entry":[{"id":"{{{cuenta}}}","messaging":[{"sender":{"id":"1"},"recipient":{"id":"{{{cuenta}}}"},"message":{"text":"hola"}}]}]}""";
+
+    [Theory]
+    [InlineData("page", "PAGINA", "11111111-1111-1111-1111-111111111111")]
+    [InlineData("instagram", "CUENTA", "22222222-2222-2222-2222-222222222222")]
+    public void Messenger_e_Instagram_se_resuelven_por_su_cuenta(string tipo, string cuenta, string empresa)
+    {
+        var r = Verify(Aviso(tipo, cuenta));
+        Assert.True(r.Continue);
+        Assert.Equal(Guid.Parse(empresa), r.TenantId);
+        Assert.Null(r.TenantMarker);
+    }
+
+    [Theory]
+    [InlineData("page", "OTRA")]
+    [InlineData("instagram", "OTRA")]
+    [InlineData("instagram", "PAGINA")]   // registrada, pero en Messenger
+    public void Cuenta_sin_registrar_en_su_canal_responde_200_y_no_sigue(string tipo, string cuenta)
+    {
+        var r = Verify(Aviso(tipo, cuenta));
         Assert.Equal(200, r.StatusCode);
         Assert.Equal("orphan_channel", r.Error);
     }

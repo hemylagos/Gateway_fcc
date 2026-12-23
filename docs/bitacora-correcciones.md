@@ -2,9 +2,9 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`), `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`) y `CAMBIOS-GATEWAY-13.md` (sobre `733ff04`).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28, sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`), `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`) `CAMBIOS-GATEWAY-13.md` (sobre `733ff04`) y `CAMBIOS-GATEWAY-14.md` (resultado de AV-07, sobre `d0f90b3`).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **367 de 367** con AV-29, **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28 están en `48c7a7c`. AV-29, sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -42,7 +42,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-04 | 2026-12-18 | Registro de tráfico en `edge.traffic_log` | ✅ (decisión temporal) |
 | AV-05 | 2026-12-18 | Pruebas automáticas del código (`dotnet test`) | ✅ |
 | AV-06 | 2026-12-18 | `Ver-Trafico` y verificación del registro en la demo | ✅ |
-| AV-07 | — | Mensaje de punta a punta con FCC | ❌ (pendiente, necesita FCC) |
+| AV-07 | 2026-12-23 | Mensaje de punta a punta con FCC | ✅ (lo probó Rubén con `d0f90b3`, antes de AV-24 a AV-29) |
 | AV-08 | 2026-12-19 | Salida hacia el ERP (rol `egress`, `gateway-out`) | ✅ |
 | AV-09 | 2026-12-19 | Ruta de la salida decodificada una sola vez y registro sin la ruta | ✅ |
 | AV-10 | 2026-12-21 | `..;` escondido en la ruta de la salida | ✅ |
@@ -64,6 +64,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-26 | 2026-12-23 | Mensajes fallidos, reenvío, estado y medición | ✅ |
 | AV-27 | 2026-12-23 | La salida no repite un pedido o un ticket (`reconoce_idempotencia`) | ✅ |
 | AV-28 | 2026-12-23 | nginx tardaba hasta 30 segundos en ver las IP nuevas de los gateways | ✅ |
+| AV-29 | 2026-12-23 | `/webhooks/meta` llega a FCC en local, y la clave de firma de Meta es la misma | ✅ (falta con FCC real) |
 
 ---
 
@@ -279,7 +280,7 @@ Se programó la propuesta del documento en todo lo que vive en este repositorio.
 - **Problema:** por el puerto 8080, SignalR respondía 400, porque nginx no pasaba los encabezados `Upgrade` y `Connection`.
 - **Corrección:** `map $http_upgrade $connection_upgrade`, `proxy_http_version 1.1` y los dos encabezados. El cluster `fcc` de `fcc-local.sql` tiene `activity_timeout_ms` de 60 000, para que la conexión no se corte a los 5 s.
 - **Archivos:** `poc/nginx.conf`, `poc/db/locales/fcc-local.sql`.
-- **Verificación:** la revisión de `CAMBIOS-GATEWAY-5.md` comprobó que SignalR responde 101 por el 8080. **No se probó en esta máquina**, porque necesita FCC corriendo (queda para AV-07).
+- **Verificación:** la revisión de `CAMBIOS-GATEWAY-5.md` comprobó que SignalR responde 101 por el 8080. **No se probó en esta máquina**, porque necesita FCC corriendo. Quedó comprobado con FCC real en AV-07 (2026-12-23).
 - **Estado:** ✅
 
 ### AV-03 · Comentario `//` en la solución
@@ -721,19 +722,56 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
 - **Verificación:** se reprodujo con las IP cambiadas a propósito: con la configuración anterior, `404` durante 25 segundos; con la nueva, hasta 3 segundos. En una copia aislada, la demo pasó 75 de 75 recién recreados los gateways.
 - **Estado:** ✅ La demo pasó dos veces seguidas en el stack: 75 de 75 (2026-12-23).
 
+## Avance 14: `CAMBIOS-GATEWAY-14.md`
+
+### AV-07 · Mensaje de punta a punta con FCC
+- **Quién y con qué:** se probó en la máquina de Rubén, con el gateway en `d0f90b3` y FCC en `d5d26fd`. Rubén quitó la pausa del 2026-12-22. Los resultados son los de `CAMBIOS-GATEWAY-14.md`; no se repitieron aquí.
+- **Resultado:**
+
+  | Paso | Resultado |
+  |---|---|
+  | `fcc-local.sql` cargado | 6 rutas, 0 excluidos |
+  | Consola de FCC por el 8080 | Bien, repartida entre las dos réplicas |
+  | El cliente escribe desde el simulador | Llega por el gateway, el bot atiende y el chat aparece en la bandeja sin recargar |
+  | El agente responde | Le llega al cliente |
+  | Consola abierta más de 5 minutos | El mensaje siguiente llega sin recargar: SignalR sigue conectado |
+  | Registro de tráfico | `/webhooks/whatsapp`, `/api` y `/hubs` responden bien |
+  | Empresa suspendida | El gateway reenvía el mensaje, y FCC abre el chat como a cualquiera: pendiente de FCC |
+  | Buscar un cliente por la salida | Encuentra uno y dice que no existe el otro; queda con `direction = out` |
+
+- **A tener en cuenta:**
+  - **`d0f90b3` es anterior a AV-24.** La cola de entrada y los cambios de AV-27 y AV-28 no se han probado con FCC real.
+  - No se revisó el encabezado `X-Fcc-Tenant-Status` que llegó a FCC, solo el resultado.
+  - La consola se abrió en su propio puerto: el gateway no sirve sus archivos.
+  - El indicador «Servidor con problemas» sale porque `/health` no llega a FCC. Lo resolverá FCC con una dirección bajo `/api`.
+- **Estado:** ✅
+
+### AV-29 · `/webhooks/meta` llega a FCC en local
+- **Problema:** con `fcc-local.sql` cargado, `/webhooks/meta` seguía en `echo`: un mensaje de Messenger o Instagram no llegaba a FCC. Además, `crear-env.ps1` inventa `META_APP_SECRET`; si no es igual a `WhatsApp:AppSecret` de FCC, el gateway rechaza todos los mensajes con `401 invalid_signature`.
+- **Corrección:** `fcc-local.sql` apunta `meta-webhook` al grupo `fcc` y dice cómo regresarla para `demo.ps1`. La regla de la clave está en ese archivo, en `.env.example` y en el README. El código del gateway no cambió.
+- **Ajuste al documento:** la instrucción para quitar las rutas de FCC borraba todas las del grupo `fcc`, y ahora se habría llevado también `/webhooks/meta`. Primero se regresa a `ingest` y después se borran las demás. Si alguien ya la borró, cargar el archivo la repone.
+- **Archivos:** `poc/db/locales/fcc-local.sql`, `poc/.env.example`, README y ADR-021. Pruebas: `MetaTests.cs`.
+- **Verificación:** 5 casos nuevos de Messenger e Instagram; `dotnet test`: **367 de 367**. En una copia aislada del stack, con un segundo `echo` en el lugar de FCC:
+  - **Página y cuenta registradas:** los avisos de Messenger e Instagram llegaron a FCC con la empresa correcta. Antes de cargar el archivo llegaban a `echo`.
+  - **Página sin registrar:** `200`, no llega a FCC y queda como `orphan_channel`. **Con otra clave de firma:** `401 invalid_signature`.
+  - **De regreso a `ingest`:** la demo pasó dos veces seguidas, 75 de 75, con las demás rutas de FCC cargadas.
+  - **Quitarlo todo:** con las instrucciones nuevas quedan las tres rutas de siempre. Con las anteriores se borraba también `meta-webhook`.
+- **Estado:** ✅ Falta probarlo con FCC real y una página registrada.
+
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
 | Pendiente | Cómo se cierra | Quién | Estado |
 |---|---|---|---|
-| Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Nosotros, con FCC corriendo | ⏸ se omite por ahora (decidido el 2026-12-22) |
-| Encender la cola de entrada con FCC | Los 4 pendientes de FCC de `CAMBIOS-GATEWAY-12.md`, AV-07, y saber cuánto tarda FCC en responder y cuántos mensajes llegan en la hora pico | FCC y Rubén | ➡ FCC |
+| Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Rubén, con FCC corriendo | ✅ pasó el 2026-12-23, con `d0f90b3` |
+| Messenger e Instagram con FCC real | Un aviso firmado con `object: page` y una página registrada llega a FCC por `/webhooks/meta` (AV-29) | Quien tenga FCC corriendo | ⏸ falta |
+| Encender la cola de entrada con FCC | Los 4 pendientes de FCC de `CAMBIOS-GATEWAY-12.md`, repetir el mensaje de punta a punta con la cola encendida, y saber cuánto tarda FCC en responder y cuántos mensajes llegan en la hora pico | FCC y Rubén | ➡ FCC |
 | FCC vuelve a `Idempotency-Key` | Hoy la manda como `X-Idempotency-Key` para evitar el repetido. Con AV-27 ya puede volver, y encender `reconoce_idempotencia` solo en los sistemas que la reconocen | FCC | ➡ FCC |
 | CA-18: estado de la última recarga | `lastReload` en `/edge/status` y un aviso por elemento excluido nuevo (`CAMBIOS-GATEWAY-8.md`, 3.1) | Nosotros | ✅ hecho en AV-11 |
 | CA-12: arranque sin PostgreSQL | Fallar de forma ordenada (`/readyz` 503 `no_config`), sin caché en disco, porque guardaría los secretos (3.2). Rubén lo confirmó | Nosotros | ✅ hecho en AV-13 |
 | CA-13: enmascarado | `Logging/Enmascarado.cs` con sus pruebas (3.3). S3 queda para la fase de AWS | Nosotros | ✅ hecho en AV-12 (S3, fase AWS) |
 | OpenTelemetry y *span link* (COR-06) | Exportación OTLP opcional, *span link* para el `traceparent` de afuera y Jaeger con el perfil `trazas` (3.4) | Nosotros | ✅ hecho en AV-14; la vista en Jaeger queda pendiente (opcional) |
-| FCC lee `X-Fcc-Tenant-Status` y acepta `/webhooks/meta` | Fuera de este repositorio | FCC | ➡ FCC |
+| FCC lee `X-Fcc-Tenant-Status` | Fuera de este repositorio. En AV-07, FCC atendió a una empresa suspendida como a cualquiera. `/webhooks/meta` ya lo recibe, según `CAMBIOS-GATEWAY-14.md` | FCC | ➡ FCC |
 | Nombre del claim de la empresa en el JWT | `Jwt:TenantClaim` con `empresa_id` y `Jwt:CredentialClaims` con `client_id,sub` para FCC (3.5). FCC confirmó que `empresa_id` es un GUID | Nosotros | ✅ hecho en AV-19 |
 | Firma de los tokens de FCC en producción | Que FCC firme con RS256 o ES256 y publique su JWKS, para que el gateway no tenga la llave de FCC (`Jwt__Authority`, ya hecho en AV-16) | Rubén, con FCC | ⏸ decisión pendiente de Rubén |
 | FCC-04: `fcc.*` alimenta `edge.*` | `docs/contrato-edge-fcc.md` con lo que FCC tiene que llenar (3.6). El código es de FCC | Nosotros (documento), FCC (código) | ✅ documento (AV-15); ✅ rol `fcc_edge_admin` (AV-22); ➡ FCC el código |
@@ -749,7 +787,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-29 · Título corto
+### AV-30 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

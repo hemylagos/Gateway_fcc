@@ -43,7 +43,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-23 (`CAMBIOS-GATEWAY-12.md`, etapas 2 a 4):** el worker `gateway-entrega` entrega a FCC lo que está en la cola (AV-25), y los mensajes que FCC no acepta quedan en fallidos y se reenvían con `reenviar-fallidos.ps1` (AV-26). Todo sigue apagado por defecto. La demo pasa 73 de 73 con la cola apagada y encendida. `dotnet test` tenía 339 pruebas.
 
-**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-13.md`):** la salida ya no repite un pedido o un ticket si el sistema del negocio no reconoce `Idempotency-Key` (AV-27). Es un dato por conexión, `reconoce_idempotencia`, apagado por defecto. **Una base ya creada necesita la migración `006` antes de levantar esta versión.** La demo tiene 75 comprobaciones y `dotnet test`, **362 pruebas**.
+**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-13.md`):** la salida ya no repite un pedido o un ticket si el sistema del negocio no reconoce `Idempotency-Key` (AV-27). Es un dato por conexión, `reconoce_idempotencia`, apagado por defecto. **Una base ya creada necesita la migración `006` antes de levantar esta versión.** La demo tiene 75 comprobaciones. `dotnet test` tenía 362 pruebas.
+
+**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-14.md`):** el mensaje de punta a punta con FCC real pasó (AV-07), con la versión `d0f90b3`. Con `db/locales/fcc-local.sql` cargado, `/webhooks/meta` va a FCC, y **hay que regresarla a `echo` antes de correr la demo** (AV-29): el comando está en ese archivo. `META_APP_SECRET` del `.env` tiene que ser igual a `WhatsApp:AppSecret` de FCC. Si no, el gateway rechaza todos los mensajes con `401 invalid_signature`. Cópiala a mano y nunca la escribas en el repositorio. `dotnet test` tiene **367 pruebas**.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -149,7 +151,7 @@ docker compose up -d --build
 
 Con la cola encendida, el gateway guarda cada webhook de Meta en RabbitMQ y responde `200` solo cuando RabbitMQ confirma. Si no confirma en 2 segundos, responde `503 queue_unavailable` y Meta reintenta. Un worker aparte, `gateway-entrega`, se los entrega a FCC, uno a la vez por cola y en orden por cliente. `/hooks`, `/v1`, `/api` y `/hubs` no pasan por la cola.
 
-> **No la enciendas todavía con FCC:** faltan los pendientes de FCC de `CAMBIOS-GATEWAY-12.md` y la prueba de punta a punta (AV-07). Sin `ENTREGA_DESTINO`, entrega a `echo`.
+> **No la enciendas todavía con FCC:** faltan los pendientes de FCC de `CAMBIOS-GATEWAY-12.md` y repetir la prueba de punta a punta con la cola encendida (AV-07 pasó sin ella). Sin `ENTREGA_DESTINO`, entrega a `echo`.
 
 **Encenderla.** Agrega las claves al `.env`, descomenta `COLA_ACTIVA=true` (si no está, agrégalo) y levanta con el perfil:
 
@@ -239,7 +241,7 @@ db/init.sql                         esquema edge, triggers de versión y NOTIFY,
 db/init.sh                          pasa los secretos del .env a init.sql al crear la base
 db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida; 004: oauth2_cc y hmac; 005: rol fcc_edge_admin y credenciales; 006: reconoce_idempotencia)
 db/salida-demo.sql                  clave de servicio de FCC (hash) y conexión erp-echo de la demo; lo corre init.sh
-db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180) y la conexión erp al simulador de ERP (5182)
+db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180), también /webhooks/meta, y la conexión erp al simulador de ERP (5182)
 tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)
 .env.example / crear-env.ps1        plantilla de secretos y generador del .env local (el .env no se sube)
 env.ps1                             lee el .env para demo.ps1 y probar.ps1

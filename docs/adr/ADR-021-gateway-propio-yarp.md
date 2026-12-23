@@ -65,7 +65,7 @@ Regla: **el gateway no conoce el dominio**. Lee, como máximo, los campos mínim
 - La ingesta conserva la idempotencia, los adjuntos y la traducción.
 - Los mensajes que FCC rechace van a una cola de fallidos y **no se borran solos** (Rubén, 2026-12-22).
 - En AWS se decidirá entre RabbitMQ administrado y SQS. Para el gateway solo cambia la clase detrás de `IColaEntrada`.
-- **Estado:** guardar en la cola está hecho y apagado por defecto (AV-24). Mientras esté apagada, el 200 lo sigue dando FCC. La entrega desde la cola (rol `delivery`, D6) y el reenvío de fallidos también están hechos (AV-25 y AV-26). Antes de encenderla con FCC, faltan los pendientes de FCC de `CAMBIOS-GATEWAY-12.md` y la prueba de punta a punta (AV-07).
+- **Estado:** guardar en la cola está hecho y apagado por defecto (AV-24). Mientras esté apagada, el 200 lo sigue dando FCC. La entrega desde la cola (rol `delivery`, D6) y el reenvío de fallidos también están hechos (AV-25 y AV-26). Antes de encenderla con FCC, faltan los pendientes de FCC de `CAMBIOS-GATEWAY-12.md` y repetir la prueba de punta a punta con la cola encendida (AV-07 pasó el 2026-12-23 sin ella).
 
 ### D3. Resolución del tenant según el tipo de tráfico
 
