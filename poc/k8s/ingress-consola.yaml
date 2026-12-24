@@ -1,0 +1,23 @@
+# Consola de FCC por el gateway. Solo con RUTAS_CONSOLA=true, y solo si el dominio se ve únicamente desde la red interna:
+# estas rutas no piden credencial del gateway, porque FCC valida su propio token.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gateway-consola
+  labels: { etapa: gateway }
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"   # SignalR mantiene la conexión abierta
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # La URL lleva claves (hub.verify_token, access_token) y nginx la escribiría completa. El gateway ya registra cada llamada.
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+spec:
+  ingressClassName: nginx                          # CAMBIAR: el del clúster. Con otro que no sea nginx, revisa las anotaciones
+  tls:
+    - hosts: [gateway-uat.ejemplo.invalid]         # CAMBIAR
+      secretName: gateway-uat-tls                  # CAMBIAR: el secreto con el certificado
+  rules:
+    - host: gateway-uat.ejemplo.invalid            # CAMBIAR
+      http:
+        paths:
+          - { path: /api, pathType: Prefix, backend: { service: { name: gateway-entrada, port: { name: http } } } }
+          - { path: /hubs, pathType: Prefix, backend: { service: { name: gateway-entrada, port: { name: http } } } }

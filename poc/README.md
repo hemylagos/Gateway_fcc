@@ -149,6 +149,8 @@ docker compose up -d --build
 
 ### Base de datos de UAT
 
+Para desplegar en el clúster, sigue la [guía de Kubernetes](k8s/README.md).
+
 `db/uat/crear-base.sh` crea las tablas, los roles y las rutas hacia FCC, **sin los negocios inventados de la demo**. Se puede repetir sin borrar datos, y va antes de levantar cada versión nueva. La base tiene que existir y estar vacía. El administrador no necesita ser superusuario, pero sí poder crear roles. Las variables que recibe están al inicio del archivo; las contraseñas son propias de UAT, nunca las de un `.env` local.
 
 | Ruta | En UAT |
@@ -262,6 +264,8 @@ tests/Fcc.Gateway.Tests/            pruebas automáticas (dotnet test)
 .env.example / crear-env.ps1        plantilla de secretos y generador del .env local (el .env no se sube)
 env.ps1                             lee el .env para demo.ps1 y probar.ps1
 probar.ps1                          pruebas manuales, una por una
+db/Dockerfile                       imagen que crea la base de UAT en el clúster
+k8s/                                archivos de Kubernetes para UAT, guía de despliegue y probar-uat.ps1
 cola/                               arranque de RabbitMQ (usuarios, permisos y colas) y medir.cs
 reenviar-fallidos.ps1               muestra y reenvía los mensajes que FCC no aceptó
 ```

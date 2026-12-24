@@ -1,0 +1,95 @@
+﻿# Prueba rápida del gateway en el clúster, después de desplegarlo. No cambia nada y no muestra contraseñas.
+#   .\probar-uat.ps1 -Espacio fcc-uat
+#   .\probar-uat.ps1 -Espacio fcc-uat -Url https://gateway-uat.midominio.com     (también revisa lo que se ve desde afuera)
+# Necesita kubectl conectado al clúster, con permiso para port-forward y para leer el secreto gateway-secretos.
+# Usa los puertos 18080 y 18083 de esta máquina. Compatible con Windows PowerShell 5.1 y PowerShell 7.
+param([Parameter(Mandatory)][string]$Espacio, [string]$Url)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Net.Http
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$http = New-Object System.Net.Http.HttpClient
+$http.Timeout = [TimeSpan]::FromSeconds(10)
+$script:Bien = 0; $script:Mal = 0
+
+function Revisar($Que, $Ok, $Detalle) {
+    if ($Ok) { $script:Bien++; Write-Host "  [OK]    $Que" -ForegroundColor Green }
+    else { $script:Mal++; Write-Host "  [FALLA] $Que  $Detalle" -ForegroundColor Red }
+}
+function Llamar($Metodo, $Direccion, $Cuerpo, $Firma) {
+    $m = New-Object System.Net.Http.HttpRequestMessage ([System.Net.Http.HttpMethod]::new($Metodo)), $Direccion
+    if ($Cuerpo) { $m.Content = New-Object System.Net.Http.StringContent $Cuerpo, ([Text.Encoding]::UTF8), 'application/json' }
+    if ($Firma) { [void]$m.Headers.TryAddWithoutValidation('X-Hub-Signature-256', $Firma) }
+    try {
+        $r = $http.SendAsync($m).GetAwaiter().GetResult()
+        $t = $r.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        $j = $null; try { $j = $t | ConvertFrom-Json } catch { }
+        return [pscustomobject]@{ Codigo = [int]$r.StatusCode; Json = $j }
+    } catch { return [pscustomobject]@{ Codigo = 0; Json = $null } }
+}
+
+$ErrorActionPreference = 'Continue'   # kubectl escribe avisos en la salida de error
+Write-Host "`nPods en $Espacio" -ForegroundColor Cyan
+foreach ($d in @(@('gateway-entrada', 2), @('gateway-salida', 1))) {
+    $listos = [int](kubectl -n $Espacio get deployment $d[0] -o 'jsonpath={.status.readyReplicas}')
+    Revisar "$($d[0]): $($d[1]) listos" ($listos -ge $d[1]) "listos: $listos"
+}
+$tipo = kubectl -n $Espacio get service gateway-salida -o 'jsonpath={.spec.type}'
+Revisar 'La salida es interna (ClusterIP)' ($tipo -eq 'ClusterIP') "es $tipo"
+
+$tuneles = @()
+try {
+    foreach ($s in 'gateway-entrada 18080:8080', 'gateway-salida 18083:8083') {
+        $n, $p = $s -split ' '
+        $tuneles += Start-Process kubectl -ArgumentList "-n $Espacio port-forward service/$n $p" -PassThru -WindowStyle Hidden
+    }
+    $E = 'http://127.0.0.1:18080'; $S = 'http://127.0.0.1:18083'
+    $limite = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $limite -and ((Llamar GET "$E/healthz").Codigo -ne 200 -or (Llamar GET "$S/healthz").Codigo -ne 200)) { Start-Sleep -Milliseconds 500 }
+    # Si otro programa usa el puerto, port-forward termina y las respuestas serían de ese programa.
+    if ($tuneles | Where-Object { $_.HasExited }) { throw 'No se pudo abrir el túnel: revisa los permisos y que los puertos 18080 y 18083 estén libres.' }
+
+    Write-Host "`nConfiguración" -ForegroundColor Cyan
+    foreach ($x in @(@('Entrada', $E, 'ingress'), @('Salida', $S, 'egress'))) {
+        $r = Llamar GET "$($x[1])/readyz"
+        Revisar "$($x[0]) lista" ($r.Codigo -eq 200) "$($r.Codigo) $($r.Json.status)"
+        $e = (Llamar GET "$($x[1])/edge/status").Json
+        Revisar "$($x[0]) con el rol correcto y sin elementos excluidos" ($e.role -eq $x[2] -and $e.lastReload.ok -and $e.lastReload.excludedCount -eq 0) "rol $($e.role), excluidos: $($e.excluded | ConvertTo-Json -Compress)"
+        Revisar "$($x[0]) recibe los avisos de PostgreSQL" ([bool]$e.listenConnected) ''
+        if ($x[2] -eq 'ingress') {
+            Revisar 'Hay rutas cargadas' ($e.routes -ge 2) "rutas: $($e.routes)"
+            Revisar 'Redis responde' (-not $e.rateLimitDegraded) 'límites contados por réplica'
+        } else { Revisar 'La salida tiene la clave de servicio de FCC' ($e.serviceKeys -ge 1) '' }
+    }
+
+    Write-Host "`nSeguridad" -ForegroundColor Cyan
+    $aviso = '{"object":"page","entry":[{"id":"prueba-sin-registrar"}]}'
+    $r = Llamar POST "$E/webhooks/meta" $aviso ('sha256=' + ('0' * 64))
+    Revisar 'Firma falsa de Meta: 401' ($r.Codigo -eq 401) $r.Codigo
+    $b64 = kubectl -n $Espacio get secret gateway-secretos -o 'jsonpath={.data.META_APP_SECRET}'
+    if ($b64) {
+        $mac = New-Object System.Security.Cryptography.HMACSHA256 (, [Convert]::FromBase64String($b64))
+        $firma = 'sha256=' + (($mac.ComputeHash([Text.Encoding]::UTF8.GetBytes($aviso)) | ForEach-Object { $_.ToString('x2') }) -join '')
+        $r = Llamar POST "$E/webhooks/meta" $aviso $firma
+        Revisar 'Firma correcta, página sin registrar: 200 y no llega a FCC' ($r.Codigo -eq 200) $r.Codigo
+    } else { Revisar 'Leer META_APP_SECRET para firmar un aviso' $false 'falta el permiso o la clave' }
+    Revisar 'Verificación de Meta con clave falsa: 403' ((Llamar GET "$E/webhooks/meta?hub.mode=subscribe&hub.verify_token=falsa").Codigo -eq 403) ''
+    Revisar 'La entrada no atiende /salida: 404' ((Llamar GET "$E/salida/erp/x").Codigo -eq 404) ''
+    Revisar 'Salida sin clave de servicio: 401' ((Llamar GET "$S/salida/erp/x").Codigo -eq 401) ''
+
+    if ($Url) {
+        Write-Host "`nDesde afuera: $Url" -ForegroundColor Cyan
+        $Url = $Url.TrimEnd('/')
+        Revisar 'Llega al gateway (firma falsa: 401)' ((Llamar POST "$Url/webhooks/meta" $aviso ('sha256=' + ('0' * 64))).Codigo -eq 401) ''
+        $grande = '{"object":"page","relleno":"' + ('x' * 2MB) + '"}'
+        Revisar 'Acepta envíos de 2 MB (401 por la firma, no 413)' ((Llamar POST "$Url/webhooks/meta" $grande ('sha256=' + ('0' * 64))).Codigo -eq 401) ''
+        foreach ($ruta in '/edge/status', '/Edge/status', '/salida/erp/x', '/healthz') {
+            $c = (Llamar GET "$Url$ruta").Codigo
+            Revisar "$ruta cerrado: 404" ($c -eq 404) $c
+        }
+    }
+} finally { foreach ($t in $tuneles) { if (-not $t.HasExited) { Stop-Process -Id $t.Id -Force } } }
+
+Write-Host "`nResultado: $($script:Bien) OK, $($script:Mal) con falla" -ForegroundColor $(if ($script:Mal) { 'Red' } else { 'Green' })
+if (-not $Url) { Write-Host 'Falta revisar lo que se ve desde afuera: repite con -Url.' -ForegroundColor Yellow }
+exit $(if ($script:Mal) { 1 } else { 0 })

@@ -1,0 +1,114 @@
+# PostgreSQL y Redis dentro del clúster, para UAT. Si los da la empresa, quita este archivo de kustomization.yaml.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gateway-postgres
+  labels: { etapa: datos }
+spec:
+  serviceName: gateway-postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-postgres }
+  template:
+    metadata:
+      labels: { app: gateway-postgres }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports: [{ name: postgres, containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_USER, valueFrom: { configMapKeyRef: { name: gateway-config, key: PGUSER } } }
+            - { name: POSTGRES_DB, valueFrom: { configMapKeyRef: { name: gateway-config, key: PGDATABASE } } }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: gateway-secretos, key: PGPASSWORD } } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -q -h 127.0.0.1 -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            limits: { cpu: "1", memory: 750Mi }
+            requests: { cpu: 100m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: datos, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: run, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+  volumeClaimTemplates:
+    - metadata:
+        name: datos
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 20Gi } }   # usa el disco por defecto del clúster
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-postgres
+  labels: { etapa: datos }
+spec:
+  selector: { app: gateway-postgres }
+  ports: [{ name: postgres, port: 5432, targetPort: postgres }]
+---
+# Solo cuenta los límites por plan: no guarda nada en disco. Si se cae, cada réplica del gateway cuenta por su lado.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-redis
+  labels: { etapa: datos }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-redis }
+  template:
+    metadata:
+      labels: { app: gateway-redis }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          args: ["--save", "", "--appendonly", "no", "--maxmemory", "500mb", "--maxmemory-policy", "volatile-ttl"]
+          ports: [{ name: redis, containerPort: 6379 }]
+          readinessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 5
+          resources:
+            limits: { cpu: "1", memory: 750Mi }
+            requests: { cpu: 50m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: datos, mountPath: /data }]
+      volumes:
+        - { name: datos, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-redis
+  labels: { etapa: datos }
+spec:
+  selector: { app: gateway-redis }
+  ports: [{ name: redis, port: 6379, targetPort: redis }]

@@ -1,0 +1,99 @@
+# Entrada: lo que llega de Meta y, si se activa, de la consola de FCC.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-entrada
+  labels: { etapa: gateway }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: gateway-entrada }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # el nuevo tiene que estar listo antes de apagar el viejo
+  template:
+    metadata:
+      labels: { app: gateway-entrada }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:       # una réplica por nodo, si se puede
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: gateway-entrada } }
+      containers:
+        - name: gateway
+          image: fcc-gateway
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - { name: Edge__Role, value: ingress }
+            - { name: Edge__Replica, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: Edge__PollSeconds, value: "30" }
+            - { name: PGHOST, valueFrom: { configMapKeyRef: { name: gateway-config, key: PGHOST } } }
+            - { name: PGPORT, valueFrom: { configMapKeyRef: { name: gateway-config, key: PGPORT } } }
+            - { name: PGDATABASE, valueFrom: { configMapKeyRef: { name: gateway-config, key: PGDATABASE } } }
+            - { name: PGSSLMODE, valueFrom: { configMapKeyRef: { name: gateway-config, key: PGSSLMODE } } }
+            - { name: CLAVE_LECTURA, valueFrom: { secretKeyRef: { name: gateway-secretos, key: GATEWAY_DB_PASSWORD } } }
+            - { name: CLAVE_REGISTRO, valueFrom: { secretKeyRef: { name: gateway-secretos, key: TRAFFIC_DB_PASSWORD } } }
+            # $(...) lo reemplaza Kubernetes con las variables de arriba.
+            - name: ConnectionStrings__Edge
+              value: Host=$(PGHOST);Port=$(PGPORT);Database=$(PGDATABASE);SSL Mode=$(PGSSLMODE);Username=fcc_gateway_ro;Password=$(CLAVE_LECTURA)
+            - name: ConnectionStrings__TrafficLog
+              value: Host=$(PGHOST);Port=$(PGPORT);Database=$(PGDATABASE);SSL Mode=$(PGSSLMODE);Username=fcc_gateway_log;Password=$(CLAVE_REGISTRO);Maximum Pool Size=2
+            - { name: Edge__Replicas, value: "2" }   # igual a "replicas": reparte el límite si Redis se cae
+            - { name: Edge__TrustedProxies, valueFrom: { configMapKeyRef: { name: gateway-config, key: PROXIES_DE_CONFIANZA } } }
+            - { name: ConnectionStrings__Redis, valueFrom: { secretKeyRef: { name: gateway-secretos, key: REDIS } } }
+            - { name: Meta__AppSecret, valueFrom: { secretKeyRef: { name: gateway-secretos, key: META_APP_SECRET } } }
+            - { name: Meta__VerifyToken, valueFrom: { secretKeyRef: { name: gateway-secretos, key: META_VERIFY_TOKEN } } }
+            - { name: Cola__Activa, value: "false" }
+            # En Information, estos dos escriben la URL completa, con los datos que vayan en ella.
+            - { name: Logging__LogLevel__Yarp, value: Warning }
+            - { name: Logging__LogLevel__System.Net.Http.HttpClient, value: Warning }
+            - { name: Logging__LogLevel__Microsoft.AspNetCore, value: Warning }
+          # Sin PostgreSQL al arrancar, /readyz da 503 y el pod no recibe tráfico, pero no se reinicia.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          lifecycle:
+            preStop: { exec: { command: ["sleep", "5"] } }   # tiempo para que dejen de mandarle llamadas
+          resources:
+            limits: { cpu: "1", memory: 750Mi }
+            requests: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+# Solo dentro del clúster. Desde afuera se llega por ingress.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-entrada
+  labels: { etapa: gateway }
+spec:
+  selector: { app: gateway-entrada }
+  ports: [{ name: http, port: 8080, targetPort: http }]
+---
+# Al vaciar un nodo, siempre queda una réplica atendiendo.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway-entrada
+  labels: { etapa: gateway }
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: gateway-entrada }

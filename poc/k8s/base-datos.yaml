@@ -1,0 +1,38 @@
+# Crea o actualiza las tablas, los roles y las rutas (db/uat/crear-base.sh). Va ANTES de cada versión nueva del gateway.
+# Kubernetes no deja cambiar un Job: se borra y se vuelve a crear (ver README.md). Borrarlo no toca los datos.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gateway-base
+  labels: { etapa: base }
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: { app: gateway-base }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: base
+          image: fcc-gateway-base
+          envFrom:
+            - configMapRef: { name: gateway-config }
+          env:
+            - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: gateway-secretos, key: PGPASSWORD } } }
+            - { name: GATEWAY_DB_PASSWORD, valueFrom: { secretKeyRef: { name: gateway-secretos, key: GATEWAY_DB_PASSWORD } } }
+            - { name: TRAFFIC_DB_PASSWORD, valueFrom: { secretKeyRef: { name: gateway-secretos, key: TRAFFIC_DB_PASSWORD } } }
+            - { name: FCC_EDGE_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: gateway-secretos, key: FCC_EDGE_ADMIN_PASSWORD } } }
+            - { name: FCC_SERVICE_KEY, valueFrom: { secretKeyRef: { name: gateway-secretos, key: FCC_SERVICE_KEY } } }
+          resources:
+            limits: { cpu: "1", memory: 750Mi }
+            requests: { cpu: 20m, memory: 50Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

@@ -1,0 +1,128 @@
+# Desplegar el gateway en el clúster de UAT
+
+Guía para quien despliega. No hace falta conocer el código. Los comandos son para PowerShell y se corren desde la carpeta `poc`.
+
+## Qué se instala
+
+| Parte | Pods | Qué hace | Quién la llama |
+|---|---|---|---|
+| `gateway-entrada` | 2 | Recibe los mensajes de Meta y los pasa a FCC | Internet o la red interna, por el Ingress |
+| `gateway-salida` | 1 | Lleva las llamadas de FCC al sistema de cada negocio | Solo FCC, en `http://gateway-salida:8083` |
+| `gateway-postgres` y `gateway-redis` | 1 y 1 | Configuración y límites. Opcionales: puede darlos la empresa | Solo el gateway; en PostgreSQL, también FCC |
+| `gateway-base` | Termina solo | Crea o actualiza la base | Nadie |
+
+**Reglas que no se cambian:** `gateway-salida` nunca lleva Ingress ni `LoadBalancer`. La cola de entrada va apagada. En UAT van solo datos y credenciales de prueba: las credenciales de los negocios se guardan en la base.
+
+## 1. Antes de empezar
+
+- **De Infraestructura:** el espacio (*namespace*), el registro de imágenes, el dominio y su certificado, el nombre del Ingress y su espacio, la red de los pods del Ingress, y si la red del clúster aplica `NetworkPolicy`.
+- **De FCC:** la dirección interna de su backend, su `WhatsApp:AppSecret` de UAT y si la consola entrará por el gateway.
+- **El Ingress tiene que conservar la IP del cliente.** Con un balanceador de Azure suele hacer falta `externalTrafficPolicy: Local` en el controlador. Sin eso, todos los clientes comparten el mismo límite por IP.
+
+## 2. Cambiar los valores
+
+Busca `CAMBIAR` en `k8s/kustomization.yaml`, `k8s/uat.env`, `k8s/red.yaml` y `k8s/ingress.yaml`:
+
+```powershell
+Select-String -Path k8s\*.yaml, k8s\uat.env -Pattern 'CAMBIAR'
+```
+
+FCC tiene que poner en los pods de su backend las dos etiquetas que explica `red.yaml`. Sin ellas no llega a la salida ni a PostgreSQL.
+
+## 3. Construir y subir las imágenes
+
+Usa el commit como etiqueta, la misma que pones en `kustomization.yaml`:
+
+```powershell
+$reg = 'registro.ejemplo.invalid'
+$tag = git rev-parse --short HEAD
+docker build --build-arg PROJECT=Fcc.Gateway -t "$reg/fcc-gateway:$tag" .
+docker build -t "$reg/fcc-gateway-base:$tag" db
+docker push "$reg/fcc-gateway:$tag"
+docker push "$reg/fcc-gateway-base:$tag"
+```
+
+## 4. Crear las contraseñas en el clúster
+
+Copia la plantilla, reemplaza cada `cambia-esto` y crea el secreto. `secretos.env` no se sube a git; bórralo al terminar y guarda los valores en el gestor de contraseñas de la empresa.
+
+```powershell
+$ns = 'fcc-uat'
+Copy-Item k8s\secretos.env.example k8s\secretos.env
+notepad k8s\secretos.env
+kubectl -n $ns create secret generic gateway-secretos --from-env-file=k8s\secretos.env
+```
+
+## 5. Desplegar, en este orden
+
+**Reglas de red, PostgreSQL y Redis:**
+
+```powershell
+kubectl apply -k k8s -l 'etapa in (config,datos)'
+kubectl -n $ns rollout status statefulset/gateway-postgres --timeout=180s
+```
+
+Si PostgreSQL lo da la empresa, el segundo comando no hace falta. La base `PGDATABASE` ya tiene que existir y estar vacía.
+
+**La base. Va siempre antes del gateway, también al actualizar:**
+
+```powershell
+kubectl -n $ns delete job gateway-base --ignore-not-found
+kubectl apply -k k8s -l 'etapa in (config,base)'
+kubectl -n $ns wait --for=condition=complete job/gateway-base --timeout=180s
+kubectl -n $ns logs job/gateway-base
+```
+
+Tiene que terminar en `Base lista`. **Si no, no sigas.** Un `WARNING: sin superusuario...` es normal en un PostgreSQL administrado.
+
+**El gateway:**
+
+```powershell
+kubectl apply -k k8s -l 'etapa in (config,gateway)'
+kubectl -n $ns rollout status deployment/gateway-entrada --timeout=180s
+kubectl -n $ns rollout status deployment/gateway-salida --timeout=180s
+```
+
+## 6. Probar
+
+```powershell
+.\k8s\probar-uat.ps1 -Espacio $ns -Url https://gateway-uat.ejemplo.invalid
+```
+
+Tiene que terminar en `0 con falla`. Después, a mano:
+
+| ✓ | Prueba | Resultado esperado |
+|---|---|---|
+| ☐ | FCC carga un negocio y un canal con el rol `fcc_edge_admin` ([contrato](../../docs/contrato-edge-fcc.md)) y se envía un mensaje a ese canal | Llega a FCC |
+| ☐ | `kubectl -n $ns delete pod <una de las gateway-entrada>` mientras se envían mensajes | Ninguno se pierde y el pod vuelve solo |
+| ☐ | Desde un pod sin las etiquetas de FCC, llamar a `http://gateway-salida:8083/healthz` | No conecta. Si conecta, el clúster no aplica `NetworkPolicy`: avisa a Infraestructura |
+| ☐ | FCC busca un cliente por la salida | Encuentra el dato en el sistema de prueba |
+
+## Actualizar a otra versión
+
+Repite los pasos 3, 5 y 6 con la etiqueta nueva. Para volver a la anterior, pon su etiqueta y aplica solo el gateway: las migraciones no borran datos ni columnas.
+
+Para cambiar una contraseña, actualiza el secreto, repite el paso 5 y reinicia los pods, porque no se enteran solos. La de `PGPASSWORD`, con el PostgreSQL del clúster, se cambia además dentro de PostgreSQL:
+
+```powershell
+kubectl -n $ns rollout restart deployment/gateway-entrada deployment/gateway-salida
+```
+
+## Si algo falla
+
+| Qué se ve | Qué revisar |
+|---|---|
+| `ImagePullBackOff` | La etiqueta, el registro y el permiso del clúster para leerlo |
+| `CreateContainerConfigError` | Falta el secreto `gateway-secretos` o una de sus claves |
+| Pod en `Running` pero `0/1` | `/readyz` da `no_config`: no llega a PostgreSQL, la contraseña no coincide o no se corrió `gateway-base` |
+| `401 invalid_signature` en todos los mensajes | `META_APP_SECRET` no es igual al de FCC |
+| `200`, pero el mensaje no llega a FCC | El canal no está registrado: queda como `orphan_channel` en `edge.traffic_log` |
+| `503` a Meta | FCC no responde en 5 segundos: revisa `FCC_URL` |
+| `429` con poco tráfico | Todos cuentan como una IP: revisa `PROXIES_DE_CONFIANZA` y la IP del cliente en el Ingress |
+| FCC no llega a la salida | Le faltan las etiquetas de `red.yaml`, o está en otro espacio |
+
+```powershell
+kubectl -n $ns get pods
+kubectl -n $ns logs deployment/gateway-entrada --tail=50
+kubectl -n $ns describe pod <nombre>
+```

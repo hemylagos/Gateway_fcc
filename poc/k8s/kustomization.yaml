@@ -1,0 +1,34 @@
+# Gateway de FCC en el clúster de UAT. Los pasos están en README.md.
+# Lo que cambia por ambiente está aquí, en uat.env, en ingress.yaml y en red.yaml: busca "CAMBIAR".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fcc-uat                     # CAMBIAR: el espacio que asigne Infraestructura (tiene que existir)
+
+images:
+  - name: fcc-gateway
+    newName: registro.ejemplo.invalid/fcc-gateway          # CAMBIAR: registro privado
+    newTag: cambiar                                        # CAMBIAR: el commit, nunca "latest"
+  - name: fcc-gateway-base
+    newName: registro.ejemplo.invalid/fcc-gateway-base     # CAMBIAR
+    newTag: cambiar                                        # CAMBIAR: el mismo commit
+
+# Si cambia un valor de uat.env, el nombre del ConfigMap cambia y los pods se reinician solos, de a uno.
+configMapGenerator:
+  - name: gateway-config
+    envs: [uat.env]
+    options:
+      labels: { etapa: config }
+
+labels:
+  - pairs: { app.kubernetes.io/part-of: fcc-gateway }
+    includeTemplates: true
+
+resources:
+  - red.yaml
+  - datos.yaml             # CAMBIAR: quítalo si PostgreSQL y Redis los da la empresa
+  - base-datos.yaml
+  - entrada.yaml
+  - salida.yaml
+  - ingress.yaml
+  # - ingress-consola.yaml  # solo con RUTAS_CONSOLA=true en uat.env

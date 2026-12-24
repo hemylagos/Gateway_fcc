@@ -4,7 +4,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 
 - **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`), `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`) `CAMBIOS-GATEWAY-13.md` (sobre `733ff04`) y `CAMBIOS-GATEWAY-14.md` (resultado de AV-07, sobre `d0f90b3`).
 - **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **367 de 367** con AV-29, **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28 están en `48c7a7c`. AV-29 está en `aa5658f`. AV-30, sin commit al momento de escribir esta bitácora.
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28 están en `48c7a7c`. AV-29 está en `aa5658f`. AV-30 está en `6c24512`. AV-31, sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -66,6 +66,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-28 | 2026-12-23 | nginx tardaba hasta 30 segundos en ver las IP nuevas de los gateways | ✅ |
 | AV-29 | 2026-12-23 | `/webhooks/meta` llega a FCC en local, y la clave de firma de Meta es la misma | ✅ (falta con FCC real) |
 | AV-30 | 2026-12-24 | Preparación para UAT, parte 1: imagen sin root, base sin datos de demo y rutas hacia FCC | ✅ (falta en el PostgreSQL y el clúster de UAT) |
+| AV-31 | 2026-12-24 | Preparación para UAT, parte 2: archivos de Kubernetes, prueba rápida y guía | 🟡 (falta probarlo en un clúster) |
 
 ---
 
@@ -782,6 +783,19 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
   - **Gateway sobre esa base**, con el disco en solo lectura: los avisos de WhatsApp y Messenger llegaron con su negocio, uno sin registrar no llegó, y las rutas apagadas dieron `404`. La salida funcionó con una credencial guardada por `fcc_edge_admin`, y sin clave de servicio dio `401`.
 - **Estado:** ✅ Falta probarlo en el PostgreSQL y el clúster reales de UAT.
 
+### AV-31 · Archivos de Kubernetes, prueba rápida y guía
+- **Corrección:** `poc/k8s/` con dos réplicas de la entrada, una de la salida, PostgreSQL y Redis opcionales, y un Job que crea la base. La guía para quien despliega es `poc/k8s/README.md`.
+- **Cómo se protege:**
+  - **Hacia afuera solo se publica `/webhooks`**, como lista cerrada: `/edge` y `/salida` no están en el Ingress. La consola (`/api` y `/hubs`) va en un archivo aparte, apagado.
+  - **La salida es interna.** Una `NetworkPolicy` deja pasar solo a los pods de FCC con su etiqueta, y además pide la clave de servicio.
+  - **Los pods** corren sin root, con el disco en solo lectura y sin permisos del sistema.
+  - **El Ingress no registra las llamadas:** escribiría la URL completa, con `hub.verify_token` o `access_token` (el mismo caso de AV-01). El gateway ya las registra sin esos datos.
+  - **Contraseñas:** solo la plantilla está en git. `secretos.env` está en `.gitignore`.
+- **Recursos:** límites de la empresa (1 vCPU y 750Mi por pod). Se reservan 100m y 128Mi en el gateway, y no 20m y 50Mi, porque en las pruebas usó hasta 74 MiB.
+- **Archivos:** `poc/k8s/` (nuevo), `poc/db/Dockerfile` (nuevo), `.gitignore` y README. El código del gateway no cambió.
+- **Verificación, sin clúster:** los archivos se arman con `kubectl kustomize`. PostgreSQL, Redis, el Job y el gateway funcionaron en Docker con las mismas restricciones de los pods, y el gateway se conectó con la misma cadena que arma Kubernetes.
+- **Estado:** 🟡 Se prueba directamente en el clúster de UAT (decidido el 2026-12-24). Hasta entonces no están probados el orden de despliegue, las reglas de red, el Ingress ni `probar-uat.ps1`.
+
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
@@ -789,7 +803,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 |---|---|---|---|
 | Mensaje de punta a punta (AV-07) | Simulador de WhatsApp → gateway → consola de FCC, y de vuelta, con SignalR conectado 5 minutos. La búsqueda de un cliente por la salida espera a que FCC tenga su lado. **No abrir el túnel con las rutas de `fcc-local.sql` cargadas, y nunca publicar el puerto 8083.** | Rubén, con FCC corriendo | ✅ pasó el 2026-12-23, con `d0f90b3` |
 | Messenger e Instagram con FCC real | Un aviso firmado con `object: page` y una página registrada llega a FCC por `/webhooks/meta` (AV-29) | Quien tenga FCC corriendo | ⏸ falta |
-| Preparación para UAT, parte 2 | Archivos de Kubernetes, reglas de red y de entrada, plantilla de contraseñas, prueba rápida y guía de despliegue | Nosotros | ⏸ sigue |
+| Probar los archivos de Kubernetes (AV-31) | Desplegarlos en un clúster siguiendo `poc/k8s/README.md` y pasar `probar-uat.ps1` | Quien despliega en UAT | ➡ UAT |
 | Datos de UAT | Dirección de FCC, si la consola entra por el gateway, y si FCC atiende `/hooks` y `/v1` | FCC e Infraestructura | ➡ FCC |
 | Encender la cola de entrada con FCC | Los 4 pendientes de FCC de `CAMBIOS-GATEWAY-12.md`, repetir el mensaje de punta a punta con la cola encendida, y saber cuánto tarda FCC en responder y cuántos mensajes llegan en la hora pico | FCC y Rubén | ➡ FCC |
 | FCC vuelve a `Idempotency-Key` | Hoy la manda como `X-Idempotency-Key` para evitar el repetido. Con AV-27 ya puede volver, y encender `reconoce_idempotencia` solo en los sistemas que la reconocen | FCC | ➡ FCC |
@@ -813,7 +827,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-31 · Título corto
+### AV-32 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

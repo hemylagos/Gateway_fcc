@@ -1,0 +1,61 @@
+# Quién puede llamar a cada parte. Solo afecta a los pods del gateway, no al resto del espacio.
+# Solo funcionan si la red del clúster aplica NetworkPolicy: confírmalo con Infraestructura.
+#
+# FCC pone estas etiquetas en los pods de su backend (en spec.template.metadata.labels):
+#   fcc-gateway/usa-salida: "true"          para llamar a http://gateway-salida:8083
+#   fcc-gateway/guarda-negocios: "true"     para escribir negocios y conexiones en PostgreSQL
+# CAMBIAR si FCC está en otro espacio: agrega un namespaceSelector junto a cada uno de esos podSelector.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-entrada
+  labels: { etapa: config }
+spec:
+  podSelector: { matchLabels: { app: gateway-entrada } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }   # CAMBIAR: el espacio del controlador de entrada
+      ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-salida
+  labels: { etapa: config }
+spec:
+  podSelector: { matchLabels: { app: gateway-salida } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { fcc-gateway/usa-salida: "true" } }
+      ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-postgres
+  labels: { etapa: config }
+spec:
+  podSelector: { matchLabels: { app: gateway-postgres } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions: [{ key: app, operator: In, values: [gateway-entrada, gateway-salida, gateway-base] }]
+        - podSelector: { matchLabels: { fcc-gateway/guarda-negocios: "true" } }
+      ports: [{ port: 5432 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-redis
+  labels: { etapa: config }
+spec:
+  podSelector: { matchLabels: { app: gateway-redis } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway-entrada } }
+      ports: [{ port: 6379 }]
