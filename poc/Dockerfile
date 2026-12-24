@@ -13,4 +13,6 @@ ENV APP_DLL=${PROJECT}.dll
 WORKDIR /app
 COPY --from=build /app .
 EXPOSE 8080
+# Sin root: es el usuario "app" que ya trae la imagen de .NET. Va como número para que Kubernetes lo acepte con runAsNonRoot.
+USER $APP_UID
 ENTRYPOINT ["sh", "-c", "exec dotnet $APP_DLL"]

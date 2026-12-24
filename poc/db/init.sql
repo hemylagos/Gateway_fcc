@@ -1,7 +1,6 @@
--- Prueba de concepto del gateway FCC: esquema edge (SPEC-008 §5) y datos de ejemplo.
--- Solo desarrollo: los secretos van en edge.dev_secret; en producción viven en AWS Secrets Manager.
--- Este archivo NO tiene secretos escritos: los recibe como variables de psql
--- desde db/init.sh, que a su vez los toma del archivo .env (que no se sube a git).
+-- Esquema edge del gateway FCC (SPEC-008 §5): solo tablas, trigger y rol de lectura, sin datos.
+-- Lo usan la demo (db/init.sh, que después carga datos-demo.sql) y UAT (db/uat/crear-base.sh).
+-- NO tiene secretos escritos: recibe la contraseña del rol como variable de psql.
 
 create schema edge;
 
@@ -101,63 +100,8 @@ begin
 end $$;
 
 -- Rol de solo lectura del gateway: acceso transversal SOLO al esquema edge (ADR-021 D5).
-create role fcc_gateway_ro login password :'gateway_db_password';
+-- Primero sin contraseña: si el rol ya existe y falla, PostgreSQL escribe en su registro el SQL completo.
+create role fcc_gateway_ro login;
+alter role fcc_gateway_ro password :'gateway_db_password';
 grant usage on schema edge to fcc_gateway_ro;
 grant select on all tables in schema edge to fcc_gateway_ro;
-
--- ---------------------------------------------------------------------------
--- Datos de ejemplo
--- ---------------------------------------------------------------------------
-begin;
-
-insert into edge.plan_limit values
-  ('esencial',    'api',            5,    60, false),
-  ('esencial',    'meta_webhook',   3,    60, false),
-  ('esencial',    'client_webhook', 100,  60, false),
-  ('profesional', 'api',            100,  60, true),
-  ('profesional', 'meta_webhook',   1000, 60, true),
-  ('profesional', 'client_webhook', 1000, 60, true);
-
-insert into edge.cluster (cluster_id, destinations) values
-  ('ingest', '{"d1": "http://echo:8080"}'),
-  ('api',    '{"d1": "http://echo:8080"}');
-
--- Rutas estáticas por familia de tráfico: un cliente nuevo NO agrega rutas (ADR-021 D9).
-insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family) values
-  ('meta-webhook', 'ingest', '/webhooks/meta',          '{POST}', 'meta_signature', 'meta_webhook'),
-  ('client-hooks', 'ingest', '/hooks/{connectionId}',   '{POST}', 'connection',     'client_webhook'),
-  ('api-v1',       'api',    '/v1/{**rest}',            null,     'jwt_or_api_key', 'api');
-
-insert into edge.tenant_edge (tenant_id, name, plan_code) values
-  ('11111111-1111-1111-1111-111111111111', 'Farmacia Demo A', 'profesional'),
-  ('22222222-2222-2222-2222-222222222222', 'Tienda Demo B',   'esencial');
-
-insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values
-  -- WABA de cada cliente (eventos sin número) y su número de WhatsApp (mensajes).
-  ('whatsapp', 'account',      '100000000000001', '11111111-1111-1111-1111-111111111111'),
-  ('whatsapp', 'phone_number', '110000000000001', '11111111-1111-1111-1111-111111111111'),
-  ('whatsapp', 'account',      '200000000000002', '22222222-2222-2222-2222-222222222222'),
-  ('whatsapp', 'phone_number', '220000000000002', '22222222-2222-2222-2222-222222222222');
-
-insert into edge.api_key values
-  (encode(sha256(convert_to(:'demo_key_a', 'UTF8')), 'hex'), '11111111-1111-1111-1111-111111111111', 'cred-a', true),
-  (encode(sha256(convert_to(:'demo_key_b', 'UTF8')), 'hex'), '22222222-2222-2222-2222-222222222222', 'cred-b', true);
-
-insert into edge.dev_secret values
-  ('dev/shopify-a',  :'shopify_secret_a'),
-  ('dev/generic-b',  :'generic_secret_b');
-
-insert into edge.inbound_connection (connection_id, tenant_id, strategy, settings, secret_refs, key_hashes) values
-  -- Estilo Shopify: HMAC-SHA256 del cuerpo, en base64.
-  ('conn_shopify_a', '11111111-1111-1111-1111-111111111111', 'hmac',
-   '{"header":"X-Shopify-Hmac-Sha256","algorithm":"sha256","encoding":"base64"}', '{dev/shopify-a}', '{}'),
-  -- Genérico: hex con prefijo sha256= y marca de tiempo firmada.
-  ('conn_generic_b', '22222222-2222-2222-2222-222222222222', 'hmac',
-   '{"header":"X-Signature","algorithm":"sha256","encoding":"hex","prefix":"sha256=","timestampHeader":"X-Timestamp","toleranceSeconds":300}',
-   '{dev/generic-b}', '{}'),
-  -- API key con dos claves activas (rotación sin corte).
-  ('conn_apikey_a', '11111111-1111-1111-1111-111111111111', 'api_key',
-   '{"header":"X-Api-Key"}', '{}',
-   array[encode(sha256(convert_to(:'hook_key_1', 'UTF8')), 'hex'), encode(sha256(convert_to(:'hook_key_2', 'UTF8')), 'hex')]);
-
-commit;

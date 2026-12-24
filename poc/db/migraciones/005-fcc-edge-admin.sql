@@ -7,7 +7,13 @@ select 'create role fcc_edge_admin login' where not exists (select from pg_roles
 alter role fcc_edge_admin password :'fcc_edge_admin_password';
 -- Si una llamada falla, PostgreSQL escribe en su registro el SQL completo, y ahí puede ir la clave del negocio.
 -- Con esto escribe el error, pero no el SQL. FCC no puede cambiarlo. Aun así, la clave va siempre como parámetro.
-alter role fcc_edge_admin set log_min_error_statement = 'panic';
+-- Solo lo permite un superusuario, y un PostgreSQL administrado (p. ej. el de Azure) no lo da: ahí avisa y sigue.
+do $$
+begin
+  alter role fcc_edge_admin set log_min_error_statement = 'panic';
+exception when insufficient_privilege then
+  raise warning 'sin superusuario no se pudo ocultar en el registro el SQL que falla de fcc_edge_admin: FCC tiene que mandar la credencial siempre como parámetro';
+end $$;
 grant usage on schema edge to fcc_edge_admin;
 
 -- FCC suspende y desactiva; no borra negocios ni números.

@@ -147,6 +147,20 @@ Get-Content db\migraciones\006-reconoce-idempotencia.sql -Raw | docker compose e
 docker compose up -d --build
 ```
 
+### Base de datos de UAT
+
+`db/uat/crear-base.sh` crea las tablas, los roles y las rutas hacia FCC, **sin los negocios inventados de la demo**. Se puede repetir sin borrar datos, y va antes de levantar cada versión nueva. La base tiene que existir y estar vacía. El administrador no necesita ser superusuario, pero sí poder crear roles. Las variables que recibe están al inicio del archivo; las contraseñas son propias de UAT, nunca las de un `.env` local.
+
+| Ruta | En UAT |
+|---|---|
+| `/webhooks/meta` y `/webhooks/whatsapp` | Encendidas, hacia `FCC_URL` |
+| `/api` y `/hubs` (consola de FCC) | Apagadas. Se encienden con `RUTAS_CONSOLA=true`, solo si la consola entra por el gateway. Van sin credencial del gateway, porque FCC valida su propio token: el acceso se cierra a la red interna |
+| `/hooks` y `/v1` | Apagadas hasta que FCC confirme que las atiende |
+
+Los negocios, sus canales y sus conexiones los carga FCC ([contrato](../docs/contrato-edge-fcc.md)). Mientras no exista la lista de planes (FCC-05), no hay límite por plan.
+
+> **`WARNING: sin superusuario...` al correrlo:** es normal en un PostgreSQL administrado, como el de Azure. Si una llamada de FCC falla, su SQL puede quedar en el registro de PostgreSQL; por eso FCC manda la credencial siempre como parámetro.
+
 ### Cola de entrada (opcional)
 
 Con la cola encendida, el gateway guarda cada webhook de Meta en RabbitMQ y responde `200` solo cuando RabbitMQ confirma. Si no confirma en 2 segundos, responde `503 queue_unavailable` y Meta reintenta. Un worker aparte, `gateway-entrega`, se los entrega a FCC, uno a la vez por cola y en orden por cliente. `/hooks`, `/v1`, `/api` y `/hubs` no pasan por la cola.
@@ -237,8 +251,10 @@ src/Fcc.Gateway/
   Logging/TrafficLog.cs             canal acotado; descarta el registro, nunca la llamada
   Logging/TrafficLogWriter.cs       guarda el registro en edge.traffic_log por lotes (COPY), sin la parte ?... de la ruta (en la salida, solo /salida/{conexion})
 src/Fcc.EchoBackend/                hace de ingesta, de API y de ERP en la demo: devuelve lo que recibió (de la credencial, solo su hash)
-db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura, datos de ejemplo (sin secretos)
-db/init.sh                          pasa los secretos del .env a init.sql al crear la base
+db/init.sql                         esquema edge, triggers de versión y NOTIFY, rol de solo lectura (sin datos ni secretos)
+db/datos-demo.sql                   negocios, canales, claves y límites inventados de la demo
+db/init.sh                          crea la base de la demo con los secretos del .env
+db/uat/                             crear-base.sh y rutas-fcc.sql: base de UAT, sin datos de la demo
 db/migraciones/                     cambios para bases ya creadas (002: edge.traffic_log y el rol fcc_gateway_log; 003: salida; 004: oauth2_cc y hmac; 005: rol fcc_edge_admin y credenciales; 006: reconoce_idempotencia)
 db/salida-demo.sql                  clave de servicio de FCC (hash) y conexión erp-echo de la demo; lo corre init.sh
 db/locales/fcc-local.sql            rutas hacia el FCC real en tu máquina (host.docker.internal:5180), también /webhooks/meta, y la conexión erp al simulador de ERP (5182)

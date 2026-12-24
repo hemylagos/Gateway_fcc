@@ -58,6 +58,7 @@ services:
     volumes:
       - ./db/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
       - ./db/init.sql:/fcc/init.sql:ro
+      - ./db/datos-demo.sql:/fcc/datos-demo.sql:ro
       - ./db/migraciones/002-traffic-log.sql:/fcc/002-traffic-log.sql:ro
       - ./db/migraciones/003-salida.sql:/fcc/003-salida.sql:ro
       - ./db/migraciones/004-salida-oauth2-hmac.sql:/fcc/004-salida-oauth2-hmac.sql:ro
