@@ -29,6 +29,8 @@ public sealed class EdgeMiddleware(
     // Meta junta varios avisos en un envío de hasta 3 MB. Con un 413 lo reintentaría igual hasta descartarlo (AV-21).
     // nginx.conf tiene el mismo límite para /webhooks/: se cambian juntos.
     private const int MaxMetaBodyBytes = 3 * 1024 * 1024;
+    // API pública de FCC, que acepta hasta 64 KiB (CAMBIOS-GATEWAY-15).
+    private const int MaxApiBodyBytes = 128 * 1024;
 
     public async Task InvokeAsync(HttpContext ctx)
     {
@@ -49,11 +51,18 @@ public sealed class EdgeMiddleware(
             foreach (var key in ctx.Request.Headers.Keys.Where(k => k.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase)).ToList())
                 ctx.Request.Headers.Remove(key);
 
-            // 2. Cuerpo crudo, solo si la estrategia firma el cuerpo.
+            // 2. Cuerpo crudo, si la estrategia firma el cuerpo o si es /v1: ahí se lee antes de reenviar para que un cuerpo
+            //    que se pasa no llegue a FCC ni en parte. Las demás rutas (la consola) pasan sin leerse.
             byte[] body = [];
-            if (authMode is "meta_signature" or "connection")
+            int? maximo = authMode switch
             {
-                var read = await ReadBodyAsync(ctx, authMode == "meta_signature" ? MaxMetaBodyBytes : MaxBodyBytes);
+                "meta_signature" => MaxMetaBodyBytes,
+                "connection" => MaxBodyBytes,
+                _ => LimitePorIp.EsApi(ctx.Request.Path) ? MaxApiBodyBytes : null,
+            };
+            if (maximo is { } maxBytes)
+            {
+                var read = await ReadBodyAsync(ctx, maxBytes);
                 if (read is null)
                 {
                     verification = Verification.Fail(413, "body_too_large");

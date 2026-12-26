@@ -21,13 +21,23 @@ Guía para quien despliega. No hace falta conocer el código. Los comandos son p
 
 ## 2. Cambiar los valores
 
-Busca `CAMBIAR` en `k8s/kustomization.yaml`, `k8s/uat.env`, `k8s/red.yaml` y `k8s/ingress.yaml`:
+Busca `CAMBIAR` en `k8s/kustomization.yaml`, `k8s/uat.env`, `k8s/red.yaml` y `k8s/ingress.yaml` (y en `ingress-consola.yaml` e `ingress-api.yaml`, si los activas):
 
 ```powershell
 Select-String -Path k8s\*.yaml, k8s\uat.env -Pattern 'CAMBIAR'
 ```
 
 FCC tiene que poner en los pods de su backend las dos etiquetas que explica `red.yaml`. Sin ellas no llega a la salida ni a PostgreSQL.
+
+**La API pública de FCC (`/v1`) va apagada.** Se enciende solo cuando FCC confirme que la tiene lista en su backend de UAT, porque queda abierta hacia afuera y quien valida todo es FCC:
+
+1. En `k8s/uat.env`, `RUTAS_API=true`.
+2. En `k8s/kustomization.yaml`, quita el `#` de `ingress-api.yaml`.
+3. Repite el paso 5 completo, empezando por la base, y el paso 6 con `-Api`.
+
+Para apagarla, deja los dos archivos como estaban, repite el paso 5 y borra su Ingress, porque quitarlo de la lista no lo borra: `kubectl -n $ns delete ingress gateway-api`.
+
+`LIMITE_API_POR_IP` es el máximo de llamadas por minuto a `/v1` desde una IP **en cada pod** de la entrada: 600, o sea hasta 1 200 con dos. Para una prueba de carga desde una sola máquina, súbelo antes y regrésalo después.
 
 ## 3. Construir y subir las imágenes
 
@@ -89,7 +99,7 @@ kubectl -n $ns rollout status deployment/gateway-salida --timeout=180s
 .\k8s\probar-uat.ps1 -Espacio $ns -Url https://gateway-uat.ejemplo.invalid
 ```
 
-Tiene que terminar en `0 con falla`. Después, a mano:
+Con la API pública encendida, agrega `-Api`. Tiene que terminar en `0 con falla`. Después, a mano:
 
 | ✓ | Prueba | Resultado esperado |
 |---|---|---|
@@ -118,6 +128,9 @@ kubectl -n $ns rollout restart deployment/gateway-entrada deployment/gateway-sal
 | `401 invalid_signature` en todos los mensajes | `META_APP_SECRET` no es igual al de FCC |
 | `200`, pero el mensaje no llega a FCC | El canal no está registrado: queda como `orphan_channel` en `edge.traffic_log` |
 | `503` a Meta | FCC no responde en 5 segundos: revisa `FCC_URL` |
+| `404` en `/v1` | Falta `RUTAS_API=true` y repetir la base, o falta activar `ingress-api.yaml` |
+| `413 body_too_large` en `/v1` | El cuerpo pasa de 128 KiB. FCC acepta hasta 64 KiB |
+| `429` en `/v1` en una prueba de carga | Una IP pasó de `LIMITE_API_POR_IP`, o es el límite de FCC. El del gateway responde sin cuerpo |
 | `429` con poco tráfico | Todos cuentan como una IP: revisa `PROXIES_DE_CONFIANZA` y la IP del cliente en el Ingress |
 | FCC no llega a la salida | Le faltan las etiquetas de `red.yaml`, o está en otro espacio |
 

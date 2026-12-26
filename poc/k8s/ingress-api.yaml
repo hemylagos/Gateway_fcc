@@ -1,0 +1,21 @@
+# API pública de FCC (/v1), para los sistemas de las empresas. Solo con RUTAS_API=true. A diferencia de la consola, sí se publica
+# hacia afuera: el gateway no pide credencial, porque FCC valida todo. El gateway limita las llamadas por IP y el tamaño.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gateway-api
+  labels: { etapa: gateway }
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m   # el gateway corta antes, en 128 KiB, y responde body_too_large
+    # La URL lleva claves (hub.verify_token, access_token) y nginx la escribiría completa. El gateway ya registra cada llamada.
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+spec:
+  ingressClassName: nginx                          # CAMBIAR: el del clúster. Con otro que no sea nginx, revisa las anotaciones
+  tls:
+    - hosts: [gateway-uat.ejemplo.invalid]         # CAMBIAR
+      secretName: gateway-uat-tls                  # CAMBIAR: el secreto con el certificado
+  rules:
+    - host: gateway-uat.ejemplo.invalid            # CAMBIAR
+      http:
+        paths:
+          - { path: /v1, pathType: Prefix, backend: { service: { name: gateway-entrada, port: { name: http } } } }

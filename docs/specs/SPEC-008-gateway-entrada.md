@@ -85,6 +85,7 @@ Y debe correr con 2 réplicas o más en zonas distintas, sin perder tráfico si 
 - Fuera del MVP (iteración 4): mTLS y token + lista de IP.
 
 ### RF-02 · Tenant por JWT (API)
+- **Cambio 2026-12-26 (`CAMBIOS-GATEWAY-15.md`):** la API pública de FCC (`/v1`) no usa esto: FCC valida la credencial, la empresa y los límites. El gateway pone 600 llamadas por minuto por IP en cada réplica y 128 KiB por cuerpo (si es mayor → **413**). Lo que sigue vale para rutas con `auth_mode = 'jwt'` o `'jwt_or_api_key'`.
 - Valida firma (JWKS de la identidad de FCC, en caché con rotación), `iss`, `aud`, `exp` y `nbf`, con tolerancia de reloj de 30 s.
 - Toma `tenant_id` y `client_id` de los claims. Un token sin `tenant_id` → **401**.
 - El tenant debe existir y estar activo; si está suspendido → **403** con código `tenant_suspended`.

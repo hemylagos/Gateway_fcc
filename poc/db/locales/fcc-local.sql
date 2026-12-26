@@ -1,5 +1,5 @@
 -- SOLO LOCAL: pone FCC (corriendo en esta máquina, puerto 5180) detrás del gateway.
--- /api y /hubs van sin credencial del gateway: FCC valida su propio token. No abrir el túnel con esto cargado.
+-- /api, /hubs y /v1 van sin credencial del gateway: FCC valida su propio token. No abrir el túnel con esto cargado.
 --
 -- Token de FCC en el gateway (CAMBIOS-GATEWAY-9, 3.5). Sirve solo para rutas con auth_mode = 'jwt'; las de abajo
 -- van en 'none' y no lo usan. No las pases a 'jwt': el inicio de sesión de FCC no lleva token, el superadmin no
@@ -17,12 +17,14 @@
 -- inventa una; si son distintas, el gateway rechaza todos los mensajes con 401 invalid_signature. Cópiala a mano al .env y corre
 -- docker compose up -d gateway-a gateway-b. La demo la lee del .env y sigue funcionando. Nunca la escribas en el repositorio.
 --
--- Con esto cargado, /webhooks/meta va a FCC y demo.ps1 falla, porque espera las respuestas de echo. Antes de la demo:
+-- Con esto cargado, /webhooks/meta y /v1 van a FCC y demo.ps1 falla, porque espera las respuestas de echo. Antes de la demo:
 --   update edge.route set cluster_id = 'ingest' where route_id = 'meta-webhook';
+--   update edge.route set cluster_id = 'api', auth_mode = 'jwt_or_api_key' where route_id = 'api-v1';
 -- Para volver a FCC, carga este archivo otra vez.
 --
--- Para quitarlo todo, en este orden. Sin la primera línea, la segunda borra también /webhooks/meta:
+-- Para quitarlo todo, en este orden. Sin las dos primeras líneas, la tercera borra también /webhooks/meta y /v1:
 --   update edge.route set cluster_id = 'ingest' where route_id = 'meta-webhook';
+--   update edge.route set cluster_id = 'api', auth_mode = 'jwt_or_api_key' where route_id = 'api-v1';
 --   delete from edge.route where cluster_id = 'fcc';
 --   delete from edge.cluster where cluster_id = 'fcc';
 --   delete from edge.outbound_connection where conexion = 'erp';
@@ -39,6 +41,10 @@ on conflict (route_id) do nothing;
 insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family) values
   ('meta-webhook', 'fcc', '/webhooks/meta', '{POST}', 'meta_signature', 'meta_webhook')
 on conflict (route_id) do update set cluster_id = excluded.cluster_id;
+-- API pública de FCC (CAMBIOS-GATEWAY-15): la ruta ya existe y apunta a echo, con credencial del gateway. Aquí va a FCC, que valida todo.
+insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family) values
+  ('api-v1', 'fcc', '/v1/{**rest}', null, 'none', 'api')
+on conflict (route_id) do update set cluster_id = excluded.cluster_id, auth_mode = excluded.auth_mode;
 insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values
   ('whatsapp', 'phone_number', 'SIM-50400000000', '11111111-1111-1111-1111-111111111111'),
   ('whatsapp', 'phone_number', 'SIM-50400000001', '22222222-2222-2222-2222-222222222222')

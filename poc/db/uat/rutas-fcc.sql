@@ -1,5 +1,5 @@
 -- Rutas de UAT hacia FCC y la clave con la que FCC llama a la salida. Lo corre crear-base.sh, y se puede repetir.
---   -v fcc_url=http://servidor:puerto  -v consola=true|false  -v fcc_service_key=...   (la clave se guarda solo como hash)
+--   -v fcc_url=http://servidor:puerto  -v consola=true|false  -v api=true|false  -v fcc_service_key=...   (la clave se guarda solo como hash)
 -- Los negocios, sus canales y sus conexiones los carga FCC con el rol fcc_edge_admin (docs/contrato-edge-fcc.md).
 -- Los límites por plan esperan la lista de planes (FCC-05): mientras no haya filas en edge.plan_limit, no hay límite por plan.
 begin;
@@ -18,13 +18,15 @@ insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mo
   -- manda en la URL. Por eso solo se encienden con RUTAS_CONSOLA=true, y el acceso se cierra a la red interna.
   ('fcc-api',      'fcc',          '/api/{**rest}',         null,     'none',           'api',            :'consola'::boolean),
   ('fcc-hubs',     'fcc',          '/hubs/{**rest}',        null,     'none',           'api',            :'consola'::boolean),
-  -- Apagadas hasta que FCC confirme que las atiende. Se encienden con: update edge.route set enabled = true where route_id = '...';
-  ('client-hooks', 'fcc-webhooks', '/hooks/{connectionId}', '{POST}', 'connection',     'client_webhook', false),
-  ('api-v1',       'fcc',          '/v1/{**rest}',          null,     'jwt_or_api_key', 'api',            false)
+  -- API pública de FCC (CAMBIOS-GATEWAY-15). En 'none' porque FCC valida todo: su token no trae la empresa, /v1/oauth/token
+  -- usa Basic y /v1/openapi.json no lleva nada. Authorization llega a FCC sin cambios. Se enciende con RUTAS_API=true.
+  ('api-v1',       'fcc',          '/v1/{**rest}',          null,     'none',           'api',            :'api'::boolean),
+  -- Apagada: FCC no atiende /hooks. Se enciende con: update edge.route set enabled = true where route_id = 'client-hooks';
+  ('client-hooks', 'fcc-webhooks', '/hooks/{connectionId}', '{POST}', 'connection',     'client_webhook', false)
 on conflict (route_id) do update set cluster_id = excluded.cluster_id, match_path = excluded.match_path,
   match_methods = excluded.match_methods, auth_mode = excluded.auth_mode, route_family = excluded.route_family,
-  -- Las dos últimas se encienden a mano: volver a correr este archivo no las apaga.
-  enabled = case when edge.route.route_id in ('client-hooks', 'api-v1') then edge.route.enabled else excluded.enabled end,
+  -- /hooks se enciende a mano: volver a correr este archivo no la apaga. Las demás quedan como diga este archivo.
+  enabled = case when edge.route.route_id = 'client-hooks' then edge.route.enabled else excluded.enabled end,
   updated_at = now();
 
 insert into edge.service_credential (credential_id, key_hash, scope)

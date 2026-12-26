@@ -10,7 +10,7 @@ El gateway no tiene base de datos propia de clientes. Lee el esquema `edge` de P
 |---|---|---|---|
 | `tenant_edge` | Un negocio: plan y si está activo o suspendido | FCC, al dar de alta, cambiar de plan o suspender | PostgreSQL lo rechaza (`check`) |
 | `channel_binding` | Qué número o cuenta de WhatsApp, Messenger o Instagram es de cada negocio | FCC, al conectar un canal | PostgreSQL lo rechaza; un mensaje de un número sin negocio recibe `200` y **no llega a FCC**: queda en `traffic_log` como `orphan_channel` |
-| `api_key` | Claves de la API pública (`/v1`) de cada negocio, como hash | FCC, al crear o revocar una clave | Una clave que no está da `401 invalid_credentials` |
+| `api_key` | Claves de cada negocio para rutas con credencial del gateway, como hash. Hoy solo las usa la demo: la API pública de FCC (`/v1`) valida sus propias credenciales y **no usa esta tabla** | Nadie en UAT | Una clave que no está da `401 invalid_credentials` |
 | `inbound_connection` | Webhooks de los sistemas del negocio hacia FCC (`/hooks/{id}`) | FCC, al configurar una integración | Se excluye esa conexión y aparece en `excluded` (ver abajo) |
 | `outbound_connection` | Conexiones de salida hacia el ERP, la tienda o el CRM del negocio | FCC, al configurar una integración | Se excluye esa conexión, aparece en `excluded` de `/edge/status` y da `409 invalid_connection` |
 | `dev_secret` | Secretos (solo en local; en AWS, Secrets Manager) | FCC, solo con `edge.guardar_credencial_salida`; los demás, el operador | Un secreto que falta excluye la conexión de salida, o la de entrada con `hmac`, que lo usa |
@@ -29,7 +29,7 @@ El gateway no tiene base de datos propia de clientes. Lee el esquema `edge` de P
 | `tenant_id` | Sí | El `uuid` del negocio en FCC. Es el mismo que va en `X-Fcc-Tenant-Id` y en el JWT |
 | `name` | Sí | Nombre, para leer el registro |
 | `plan_code` | Sí | Código del plan. Tiene que existir en `plan_limit`, o el negocio queda sin límite |
-| `status` | No (`active`) | `active` o `suspended`. Suspendido: la API da `403 tenant_suspended` y los mensajes de WhatsApp se reenvían marcados con `X-Fcc-Tenant-Status: suspended`, para no perderlos (FCC-03) |
+| `status` | No (`active`) | `active` o `suspended`. Suspendido: las rutas con credencial del gateway dan `403 tenant_suspended` (en `/v1` lo rechaza FCC) y los mensajes de WhatsApp se reenvían marcados con `X-Fcc-Tenant-Status: suspended`, para no perderlos (FCC-03) |
 
 ### `edge.channel_binding`
 
@@ -123,6 +123,15 @@ No son de un negocio: cambian poco y las cambia alguien de operación.
 - **`route` y `cluster`:** las rutas son fijas por familia (`/webhooks/meta`, `/hooks/{id}`, `/v1/...`, `/api`, `/hubs`). Un negocio nuevo no agrega rutas.
 - **`plan_limit`:** (`plan_code`, `route_family`, `permits`, `window_seconds`, `capture_body`). Espera la lista única de planes (FCC-05).
 - **`service_credential`:** las claves de servicio de FCC para la salida, como hash.
+
+### `/v1`, la API pública de FCC
+
+El gateway la deja pasar sin revisar la credencial (`auth_mode = 'none'`, `CAMBIOS-GATEWAY-15.md`). FCC valida la credencial, los permisos, la empresa suspendida, el módulo encendido y los límites por integración y por empresa.
+
+- **Llega sin cambios:** la ruta, la consulta, `Authorization` y el cuerpo.
+- **No llega:** ningún `X-Fcc-*` puesto desde afuera. Tampoco llega `X-Fcc-Tenant-Id`, porque el gateway no sabe de qué negocio es la llamada.
+- **Límites del gateway, contra el abuso:** 600 llamadas por minuto por IP en cada réplica (`429` sin cuerpo) y 128 KiB por cuerpo (`413 body_too_large`).
+- **El registro del gateway guarda la ruta, sin la consulta y sin el negocio.** Por eso la ruta no debe llevar datos personales, como un teléfono o un documento.
 
 ## Cómo rotar una clave sin cortar el servicio
 

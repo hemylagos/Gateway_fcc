@@ -30,6 +30,7 @@ public abstract class EscenarioEntrada : IAsyncLifetime
     private static readonly Guid ConError = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     protected readonly ConcurrentQueue<long> _recibidas = new();      // bytes de cada cuerpo que llegó a FCC
+    protected readonly ConcurrentQueue<IHeaderDictionary> _encabezados = new();      // los de cada llamada que llegó a FCC
     private WebApplication _fcc = null!;
     protected WebApplication _gateway = null!;
     protected HttpClient _http = null!;
@@ -47,6 +48,7 @@ public abstract class EscenarioEntrada : IAsyncLifetime
             using var ms = new MemoryStream();
             await ctx.Request.Body.CopyToAsync(ms);
             _recibidas.Enqueue(ms.Length);
+            _encabezados.Enqueue(new HeaderDictionary(ctx.Request.Headers.ToDictionary(h => h.Key, h => h.Value, StringComparer.OrdinalIgnoreCase)));
             ctx.Response.Headers["X-Nombre"] = "Médico";
             await ctx.Response.WriteAsync("ok");
         });
@@ -74,6 +76,7 @@ public abstract class EscenarioEntrada : IAsyncLifetime
         g.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Meta:AppSecret"] = AppSecret, ["Edge:GlobalPerIpPerMinute"] = "3", ["Edge:MetaPerIpPerMinute"] = "1000",
+            ["Edge:ApiPerIpPerMinute"] = "5",
         });
         g.Services.AddSingleton(state);
         g.Services.AddSingleton<TrafficLog>();
@@ -102,6 +105,11 @@ public abstract class EscenarioEntrada : IAsyncLifetime
                 new RouteConfig
                 {
                     RouteId = "api", ClusterId = "fcc", Match = new RouteMatch { Path = "/api/{**rest}" },
+                    Metadata = new Dictionary<string, string> { ["auth_mode"] = "none", ["route_family"] = "api" },
+                },
+                new RouteConfig
+                {
+                    RouteId = "api-v1", ClusterId = "fcc", Match = new RouteMatch { Path = "/v1/{**rest}" },
                     Metadata = new Dictionary<string, string> { ["auth_mode"] = "none", ["route_family"] = "api" },
                 },
             ],
@@ -246,5 +254,59 @@ public class EntradaTests : EscenarioEntrada
         for (var i = 0; i < 7; i++) codigos.Add((await _http.GetAsync("/api/x")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, codigos[0]);             // los webhooks no gastaron este cupo
         Assert.Contains(HttpStatusCode.TooManyRequests, codigos);
+    }
+
+    // ---------- /v1, la API pública de FCC (CAMBIOS-GATEWAY-15) ----------
+
+    [Theory]
+    [InlineData("POST", "/v1/oauth/token", "Basic abc")]
+    [InlineData("GET", "/v1/me", "Bearer abc")]
+    public async Task En_v1_la_credencial_llega_igual_a_FCC_y_no_se_puede_fingir_el_negocio(string metodo, string ruta, string credencial)
+    {
+        var req = new HttpRequestMessage(new HttpMethod(metodo), ruta + "?dato=privado");
+        req.Headers.TryAddWithoutValidation("Authorization", credencial);
+        req.Headers.Add("X-Fcc-Tenant-Id", Bien.ToString());
+        if (metodo == "POST") req.Content = new StringContent("grant_type=client_credentials");
+
+        Assert.Equal(HttpStatusCode.OK, (await _http.SendAsync(req)).StatusCode);
+        var llegaron = Assert.Single(_encabezados);
+        Assert.Equal(credencial, llegaron.Authorization);
+        Assert.False(llegaron.ContainsKey("X-Fcc-Tenant-Id"));
+        var registro = await RegistroAsync();
+        Assert.Equal((ruta, (Guid?)null, 200), (registro.Path, registro.TenantId, registro.Status));
+        Assert.DoesNotContain("abc", registro.ToString());
+        Assert.DoesNotContain("privado", registro.ToString());
+    }
+
+    [Theory]
+    [InlineData("/v1/mensajes", 128 * 1024, false, 200)]
+    [InlineData("/v1/mensajes", 128 * 1024, true, 200)]
+    [InlineData("/v1/mensajes", 128 * 1024 + 1, false, 413)]
+    [InlineData("/v1/mensajes", 128 * 1024 + 1, true, 413)]
+    [InlineData("/V1/mensajes", 200 * 1024, true, 413)]          // las rutas no distinguen mayúsculas
+    [InlineData("/api/archivos", 200 * 1024, true, 200)]         // la consola no tiene este límite
+    public async Task El_cuerpo_de_v1_llega_hasta_128_KiB_y_si_se_pasa_no_llega_nada_a_FCC(string ruta, int largo, bool porPartes, int codigo)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, ruta) { Content = new ByteArrayContent(new byte[largo]) };
+        req.Headers.TransferEncodingChunked = porPartes;
+
+        Assert.Equal(codigo, (int)(await _http.SendAsync(req)).StatusCode);
+        var registro = await RegistroAsync();
+        Assert.Equal((codigo, codigo == 413 ? "body_too_large" : null), (registro.Status, registro.Error));
+        if (codigo == 200) Assert.Equal(largo, Assert.Single(_recibidas));
+        else Assert.Empty(_recibidas);
+    }
+
+    [Fact]
+    public async Task El_cupo_por_IP_de_v1_no_gasta_el_de_Meta_ni_el_de_las_demas_rutas()
+    {
+        // Cupo de /v1: 5 por minuto. 11 llamadas: aunque caigan en un cambio de minuto, alguna se pasa.
+        var codigos = new List<HttpStatusCode>();
+        for (var i = 0; i < 11; i++) codigos.Add((await _http.GetAsync("/v1/me")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, codigos[0]);
+        Assert.Contains(HttpStatusCode.TooManyRequests, codigos);
+        Assert.Equal(HttpStatusCode.OK, (await WebhookAsync(Mensaje("bien"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/x")).StatusCode);
     }
 }

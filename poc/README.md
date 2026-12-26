@@ -45,7 +45,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-23 (`CAMBIOS-GATEWAY-13.md`):** la salida ya no repite un pedido o un ticket si el sistema del negocio no reconoce `Idempotency-Key` (AV-27). Es un dato por conexión, `reconoce_idempotencia`, apagado por defecto. **Una base ya creada necesita la migración `006` antes de levantar esta versión.** La demo tiene 75 comprobaciones. `dotnet test` tenía 362 pruebas.
 
-**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-14.md`):** el mensaje de punta a punta con FCC real pasó (AV-07), con la versión `d0f90b3`. Con `db/locales/fcc-local.sql` cargado, `/webhooks/meta` va a FCC, y **hay que regresarla a `echo` antes de correr la demo** (AV-29): el comando está en ese archivo. `META_APP_SECRET` del `.env` tiene que ser igual a `WhatsApp:AppSecret` de FCC. Si no, el gateway rechaza todos los mensajes con `401 invalid_signature`. Cópiala a mano y nunca la escribas en el repositorio. `dotnet test` tiene **367 pruebas**.
+**Actualización 2026-12-23 (`CAMBIOS-GATEWAY-14.md`):** el mensaje de punta a punta con FCC real pasó (AV-07), con la versión `d0f90b3`. Con `db/locales/fcc-local.sql` cargado, `/webhooks/meta` va a FCC, y **hay que regresarla a `echo` antes de correr la demo** (AV-29): el comando está en ese archivo. `META_APP_SECRET` del `.env` tiene que ser igual a `WhatsApp:AppSecret` de FCC. Si no, el gateway rechaza todos los mensajes con `401 invalid_signature`. Cópiala a mano y nunca la escribas en el repositorio. `dotnet test` tenía 367 pruebas.
+
+**Actualización 2026-12-26 (`CAMBIOS-GATEWAY-15.md`):** `/v1` lleva a la API pública de FCC, que valida la credencial (AV-32). En UAT está apagada hasta poner `RUTAS_API=true`. Con `db/locales/fcc-local.sql` cargado, `/v1` también va a FCC, y **hay que regresarla antes de correr la demo**: los comandos están en ese archivo. `dotnet test` tiene **376 pruebas**.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -104,7 +106,9 @@ X-Fcc-Contrato: clientes
 
 Si el ERP respondió, FCC recibe su código y su cuerpo con `X-Fcc-Upstream-Status`. Si el gateway no llegó o no dejó pasar, recibe `X-Fcc-Error` y `{"error","traceId"}`. La conexión `erp-echo` (en la demo) va al backend echo; la conexión `erp` de `db/locales/fcc-local.sql` va al simulador de ERP de FCC en el puerto 5182, con la clave `ERP_SIM_KEY` del `.env` (copia ahí el `Erp:Clave` de los *user-secrets* del simulador y recrea la base). Prueba a mano: `Probar-Salida`.
 
-**API con JWT.** `/v1` acepta `Authorization: Bearer <jwt>` o `X-Api-Key`. En local, los tokens se firman con `JWT_DEV_SIGNING_KEY` del `.env` (emisor `fcc-dev`, audiencia `fcc-api`, claim `tenant_id`): `Probar-Jwt`. En AWS se usa `Jwt__Authority` con las claves de la identidad de FCC.
+**API pública de FCC.** Con FCC real, en UAT o con `fcc-local.sql`, `/v1` pasa sin credencial del gateway: `Authorization` llega igual a FCC, que valida todo (AV-32). El gateway pone un cupo de 600 llamadas por minuto por IP en cada réplica (`Edge__ApiPerIpPerMinute`) y un máximo de 128 KiB por cuerpo (`413 body_too_large`). Lo que sigue es solo de la demo.
+
+**API con JWT, en la demo.** `/v1` acepta `Authorization: Bearer <jwt>` o `X-Api-Key`. En local, los tokens se firman con `JWT_DEV_SIGNING_KEY` del `.env` (emisor `fcc-dev`, audiencia `fcc-api`, claim `tenant_id`): `Probar-Jwt`. En AWS se usa `Jwt__Authority` con las claves de la identidad de FCC.
 
 **Base creada antes del 2026-12-16.** Aplica la migración en lugar de borrar la base:
 
@@ -157,7 +161,8 @@ Para desplegar en el clúster, sigue la [guía de Kubernetes](k8s/README.md).
 |---|---|
 | `/webhooks/meta` y `/webhooks/whatsapp` | Encendidas, hacia `FCC_URL` |
 | `/api` y `/hubs` (consola de FCC) | Apagadas. Se encienden con `RUTAS_CONSOLA=true`, solo si la consola entra por el gateway. Van sin credencial del gateway, porque FCC valida su propio token: el acceso se cierra a la red interna |
-| `/hooks` y `/v1` | Apagadas hasta que FCC confirme que las atiende |
+| `/v1` (API pública de FCC) | Apagada. Se enciende con `RUTAS_API=true` cuando FCC la tenga lista. Va sin credencial del gateway, porque FCC valida todo, y a diferencia de la consola se publica hacia afuera |
+| `/hooks` | Apagada: FCC no la atiende |
 
 Los negocios, sus canales y sus conexiones los carga FCC ([contrato](../docs/contrato-edge-fcc.md)). Mientras no exista la lista de planes (FCC-05), no hay límite por plan.
 

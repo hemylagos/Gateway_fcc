@@ -71,7 +71,7 @@ Regla: **el gateway no conoce el dominio**. Lee, como máximo, los campos mínim
 
 | Tráfico | Cómo se identifica | Dónde se valida |
 |---|---|---|
-| API pública REST v1 | Token JWT de OAuth2 *client credentials* emitido por la identidad de FCC (ADR-022). El claim `tenant_id` manda. | Gateway valida firma (JWKS en caché), emisor, audiencia y expiración. |
+| API pública REST v1 | Token JWT de OAuth2 *client credentials* emitido por la identidad de FCC (ADR-022). El claim `tenant_id` manda. | Gateway valida firma (JWKS en caché), emisor, audiencia y expiración. **Cambio 2026-12-26 (`CAMBIOS-GATEWAY-15.md`):** la valida FCC. Su token no trae la empresa, y el gateway deja pasar `/v1` con un límite por IP y de tamaño. |
 | Widget web / SDK móvil | Clave pública de publicación del punto de contacto + validación de `Origin` permitido + token de sesión de corta vida emitido por FCC. | Gateway. |
 | Webhooks de Meta | **No traen credencial del tenant**: Meta llama a un endpoint único por app. El tenant se resuelve con `entry[].id` (WABA / página / cuenta IG) → `channel_binding` → `tenant_id`. | Gateway: valida la firma HMAC-SHA256 con el *app secret* sobre el cuerpo crudo, luego resuelve el tenant. |
 | Interno (servicios FCC) | mTLS o red privada + identidad de servicio. | Gateway / security groups. |

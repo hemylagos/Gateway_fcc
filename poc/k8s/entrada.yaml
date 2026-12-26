@@ -1,4 +1,4 @@
-# Entrada: lo que llega de Meta y, si se activa, de la consola de FCC.
+# Entrada: lo que llega de Meta y, si se activan, de la consola y de la API pública de FCC.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,6 +46,7 @@ spec:
               value: Host=$(PGHOST);Port=$(PGPORT);Database=$(PGDATABASE);SSL Mode=$(PGSSLMODE);Username=fcc_gateway_log;Password=$(CLAVE_REGISTRO);Maximum Pool Size=2
             - { name: Edge__Replicas, value: "2" }   # igual a "replicas": reparte el límite si Redis se cae
             - { name: Edge__TrustedProxies, valueFrom: { configMapKeyRef: { name: gateway-config, key: PROXIES_DE_CONFIANZA } } }
+            - { name: Edge__ApiPerIpPerMinute, valueFrom: { configMapKeyRef: { name: gateway-config, key: LIMITE_API_POR_IP } } }
             - { name: ConnectionStrings__Redis, valueFrom: { secretKeyRef: { name: gateway-secretos, key: REDIS } } }
             - { name: Meta__AppSecret, valueFrom: { secretKeyRef: { name: gateway-secretos, key: META_APP_SECRET } } }
             - { name: Meta__VerifyToken, valueFrom: { secretKeyRef: { name: gateway-secretos, key: META_VERIFY_TOKEN } } }

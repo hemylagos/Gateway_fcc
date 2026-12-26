@@ -1,5 +1,5 @@
 # Gateway de FCC en el clúster de UAT. Los pasos están en README.md.
-# Lo que cambia por ambiente está aquí, en uat.env, en ingress.yaml y en red.yaml: busca "CAMBIAR".
+# Lo que cambia por ambiente está aquí, en uat.env, en los ingress*.yaml y en red.yaml: busca "CAMBIAR".
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -32,3 +32,4 @@ resources:
   - salida.yaml
   - ingress.yaml
   # - ingress-consola.yaml  # solo con RUTAS_CONSOLA=true en uat.env
+  # - ingress-api.yaml      # solo con RUTAS_API=true en uat.env

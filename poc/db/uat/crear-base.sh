@@ -10,6 +10,7 @@
 #   FCC_URL: dirección interna del backend de FCC, sin ruta. Ejemplo: http://fcc-api:8080
 # Opcional:
 #   RUTAS_CONSOLA=true si la consola de FCC entra por el gateway (/api y /hubs). Por defecto, false.
+#   RUTAS_API=true si los sistemas de las empresas usan la API pública de FCC (/v1). Por defecto, false.
 set -eu
 
 for v in PGHOST PGDATABASE PGUSER GATEWAY_DB_PASSWORD TRAFFIC_DB_PASSWORD FCC_EDGE_ADMIN_PASSWORD FCC_SERVICE_KEY FCC_URL; do
@@ -17,7 +18,9 @@ for v in PGHOST PGDATABASE PGUSER GATEWAY_DB_PASSWORD TRAFFIC_DB_PASSWORD FCC_ED
   if [ -z "$val" ]; then echo "crear-base.sh: falta la variable $v" >&2; exit 1; fi
 done
 RUTAS_CONSOLA=${RUTAS_CONSOLA:-false}
+RUTAS_API=${RUTAS_API:-false}
 case "$RUTAS_CONSOLA" in true|false) ;; *) echo "crear-base.sh: RUTAS_CONSOLA tiene que ser true o false" >&2; exit 1 ;; esac
+case "$RUTAS_API" in true|false) ;; *) echo "crear-base.sh: RUTAS_API tiene que ser true o false" >&2; exit 1 ;; esac
 if ! printf '%s' "$FCC_URL" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?/?$'; then
   echo "crear-base.sh: FCC_URL tiene que ser http(s)://servidor[:puerto], sin ruta" >&2; exit 1
 fi
@@ -45,7 +48,7 @@ correr -f "$DB/migraciones/003-salida.sql"
 correr -f "$DB/migraciones/004-salida-oauth2-hmac.sql"
 correr -v fcc_edge_admin_password="$FCC_EDGE_ADMIN_PASSWORD" -f "$DB/migraciones/005-fcc-edge-admin.sql"
 correr -f "$DB/migraciones/006-reconoce-idempotencia.sql"
-correr -v fcc_url="${FCC_URL%/}" -v consola="$RUTAS_CONSOLA" -v fcc_service_key="$FCC_SERVICE_KEY" -f "$DB/uat/rutas-fcc.sql"
+correr -v fcc_url="${FCC_URL%/}" -v consola="$RUTAS_CONSOLA" -v api="$RUTAS_API" -v fcc_service_key="$FCC_SERVICE_KEY" -f "$DB/uat/rutas-fcc.sql"
 
 echo 'Rutas:'
 psql -X -At -F ' ' -c "select ' ', route_id, match_path, '->', cluster_id, case when enabled then '' else '(apagada)' end from edge.route order by route_id"

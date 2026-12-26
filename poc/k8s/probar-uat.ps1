@@ -1,9 +1,10 @@
 ﻿# Prueba rápida del gateway en el clúster, después de desplegarlo. No cambia nada y no muestra contraseñas.
 #   .\probar-uat.ps1 -Espacio fcc-uat
 #   .\probar-uat.ps1 -Espacio fcc-uat -Url https://gateway-uat.midominio.com     (también revisa lo que se ve desde afuera)
+#   Agrega -Api si RUTAS_API=true: revisa la API pública de FCC (/v1). Sin -Api, revisa que esté cerrada.
 # Necesita kubectl conectado al clúster, con permiso para port-forward y para leer el secreto gateway-secretos.
 # Usa los puertos 18080 y 18083 de esta máquina. Compatible con Windows PowerShell 5.1 y PowerShell 7.
-param([Parameter(Mandatory)][string]$Espacio, [string]$Url)
+param([Parameter(Mandatory)][string]$Espacio, [string]$Url, [switch]$Api)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
@@ -74,6 +75,9 @@ try {
         Revisar 'Firma correcta, página sin registrar: 200 y no llega a FCC' ($r.Codigo -eq 200) $r.Codigo
     } else { Revisar 'Leer META_APP_SECRET para firmar un aviso' $false 'falta el permiso o la clave' }
     Revisar 'Verificación de Meta con clave falsa: 403' ((Llamar GET "$E/webhooks/meta?hub.mode=subscribe&hub.verify_token=falsa").Codigo -eq 403) ''
+    $r = Llamar POST "$E/v1/prueba" ('x' * 200KB)
+    if ($Api) { Revisar '/v1 encendida, y un cuerpo de 200 KiB no pasa: 413' ($r.Codigo -eq 413 -and $r.Json.error -eq 'body_too_large') "$($r.Codigo) (404: falta RUTAS_API=true y repetir el Job de la base)" }
+    else { Revisar '/v1 apagada: 404' ($r.Codigo -eq 404) "$($r.Codigo) (si RUTAS_API=true, repite con -Api)" }
     Revisar 'La entrada no atiende /salida: 404' ((Llamar GET "$E/salida/erp/x").Codigo -eq 404) ''
     Revisar 'Salida sin clave de servicio: 401' ((Llamar GET "$S/salida/erp/x").Codigo -eq 401) ''
 
@@ -83,6 +87,11 @@ try {
         Revisar 'Llega al gateway (firma falsa: 401)' ((Llamar POST "$Url/webhooks/meta" $aviso ('sha256=' + ('0' * 64))).Codigo -eq 401) ''
         $grande = '{"object":"page","relleno":"' + ('x' * 2MB) + '"}'
         Revisar 'Acepta envíos de 2 MB (401 por la firma, no 413)' ((Llamar POST "$Url/webhooks/meta" $grande ('sha256=' + ('0' * 64))).Codigo -eq 401) ''
+        $r = Llamar POST "$Url/v1/prueba" ('x' * 200KB)
+        if ($Api) {
+            Revisar '/v1 llega al gateway (cuerpo de 200 KiB: 413)' ($r.Codigo -eq 413 -and $r.Json.error -eq 'body_too_large') "$($r.Codigo) (404: falta ingress-api.yaml)"
+            Revisar 'FCC atiende /v1/openapi.json: 200' ((Llamar GET "$Url/v1/openapi.json").Codigo -eq 200) ''
+        } else { Revisar '/v1 cerrado: 404' ($r.Codigo -eq 404) $r.Codigo }
         foreach ($ruta in '/edge/status', '/Edge/status', '/salida/erp/x', '/healthz') {
             $c = (Llamar GET "$Url$ruta").Codigo
             Revisar "$ruta cerrado: 404" ($c -eq 404) $c
