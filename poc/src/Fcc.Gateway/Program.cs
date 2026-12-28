@@ -64,7 +64,8 @@ builder.Services.AddEncabezadosLatin1();
 builder.Services.AddSingleton(new EdgeState { Replica = replica });
 builder.Services.AddSingleton<EdgeProxyConfigProvider>();
 builder.Services.AddSingleton<IProxyConfigProvider>(sp => sp.GetRequiredService<EdgeProxyConfigProvider>());
-builder.Services.AddReverseProxy();
+if (egress) builder.Services.AddReverseProxy();
+else builder.Services.AddProxyDeEntrada();
 builder.Services.AddHostedService<EdgeConfigLoader>();
 
 if (egress)

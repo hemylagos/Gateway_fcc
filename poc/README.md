@@ -47,7 +47,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-23 (`CAMBIOS-GATEWAY-14.md`):** el mensaje de punta a punta con FCC real pasó (AV-07), con la versión `d0f90b3`. Con `db/locales/fcc-local.sql` cargado, `/webhooks/meta` va a FCC, y **hay que regresarla a `echo` antes de correr la demo** (AV-29): el comando está en ese archivo. `META_APP_SECRET` del `.env` tiene que ser igual a `WhatsApp:AppSecret` de FCC. Si no, el gateway rechaza todos los mensajes con `401 invalid_signature`. Cópiala a mano y nunca la escribas en el repositorio. `dotnet test` tenía 367 pruebas.
 
-**Actualización 2026-12-26 (`CAMBIOS-GATEWAY-15.md`):** `/v1` lleva a la API pública de FCC, que valida la credencial (AV-32). En UAT está apagada hasta poner `RUTAS_API=true`. Con `db/locales/fcc-local.sql` cargado, `/v1` también va a FCC, y **hay que regresarla antes de correr la demo**: los comandos están en ese archivo. `dotnet test` tiene **376 pruebas**.
+**Actualización 2026-12-26 (`CAMBIOS-GATEWAY-15.md`):** `/v1` lleva a la API pública de FCC, que valida la credencial (AV-32). En UAT está apagada hasta poner `RUTAS_API=true`. Con `db/locales/fcc-local.sql` cargado, `/v1` también va a FCC, y **hay que regresarla antes de correr la demo**: los comandos están en ese archivo. `dotnet test` tenía 376 pruebas.
+
+**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-16.md`):** ruta nueva para los avisos de proveedores de WhatsApp, apagada en UAT (AV-33). **`nginx.conf` cambió:** después de actualizar, corre `docker compose up -d --force-recreate lb`. `dotnet test` tiene **402 pruebas**.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
@@ -108,6 +110,8 @@ Si el ERP respondió, FCC recibe su código y su cuerpo con `X-Fcc-Upstream-Stat
 
 **API pública de FCC.** Con FCC real, en UAT o con `fcc-local.sql`, `/v1` pasa sin credencial del gateway: `Authorization` llega igual a FCC, que valida todo (AV-32). El gateway pone un cupo de 600 llamadas por minuto por IP en cada réplica (`Edge__ApiPerIpPerMinute`) y un máximo de 128 KiB por cuerpo (`413 body_too_large`). Lo que sigue es solo de la demo.
 
+**Proveedores de WhatsApp.** Con FCC real, `GET` y `POST` de `/webhooks/proveedor/{clave}` pasan sin credencial del gateway: FCC comprueba la firma (AV-33). El cuerpo y los encabezados llegan byte por byte, hasta 1 MiB. La `{clave}` no queda en ningún registro. Con FCC caído, `503`.
+
 **API con JWT, en la demo.** `/v1` acepta `Authorization: Bearer <jwt>` o `X-Api-Key`. En local, los tokens se firman con `JWT_DEV_SIGNING_KEY` del `.env` (emisor `fcc-dev`, audiencia `fcc-api`, claim `tenant_id`): `Probar-Jwt`. En AWS se usa `Jwt__Authority` con las claves de la identidad de FCC.
 
 **Base creada antes del 2026-12-16.** Aplica la migración en lugar de borrar la base:
@@ -162,6 +166,7 @@ Para desplegar en el clúster, sigue la [guía de Kubernetes](k8s/README.md).
 | `/webhooks/meta` y `/webhooks/whatsapp` | Encendidas, hacia `FCC_URL` |
 | `/api` y `/hubs` (consola de FCC) | Apagadas. Se encienden con `RUTAS_CONSOLA=true`, solo si la consola entra por el gateway. Van sin credencial del gateway, porque FCC valida su propio token: el acceso se cierra a la red interna |
 | `/v1` (API pública de FCC) | Apagada. Se enciende con `RUTAS_API=true` cuando FCC la tenga lista. Va sin credencial del gateway, porque FCC valida todo, y a diferencia de la consola se publica hacia afuera |
+| `/webhooks/proveedor/{clave}` (proveedores de WhatsApp) | Apagada. Se enciende con `RUTAS_PROVEEDOR=true`. Va sin credencial del gateway, porque solo FCC conoce el token de cada canal |
 | `/hooks` | Apagada: FCC no la atiende |
 
 Los negocios, sus canales y sus conexiones los carga FCC ([contrato](../docs/contrato-edge-fcc.md)). Mientras no exista la lista de planes (FCC-05), no hay límite por plan.

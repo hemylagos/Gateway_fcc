@@ -211,6 +211,25 @@ public class TrazasTests : IAsyncLifetime
     }
 
     [Fact]
+    public void La_clave_de_un_proveedor_no_queda_en_los_spans()
+    {
+        const string clave = "prov-0123456789abcdef0123456789abcdef";
+        using var a = new Activity($"POST /webhooks/proveedor/{clave}");
+        a.SetTag("url.path", $"/webhooks/Proveedor/{clave}");
+        a.SetTag("url.full", $"http://fcc:8080/webhooks/proveedor/{clave}?hub.verify_token=abc");
+        a.SetTag("otro", $"no se encontró {clave.ToUpperInvariant()}");
+        a.SetTag("server.address", "fcc");
+
+        new FiltroDeAtributos().OnEnd(a);
+
+        Assert.Equal("POST /webhooks/proveedor", a.DisplayName);
+        Assert.Equal("/webhooks/proveedor", a.GetTagItem("url.path"));
+        Assert.Equal("http://fcc:8080/webhooks/proveedor", a.GetTagItem("url.full"));
+        Assert.Equal("no se encontró prov-***", a.GetTagItem("otro"));
+        Assert.Equal("fcc", a.GetTagItem("server.address"));
+    }
+
+    [Fact]
     public void Sin_la_variable_no_se_registra_OpenTelemetry()
     {
         var servicios = new ServiceCollection();

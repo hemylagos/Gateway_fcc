@@ -104,6 +104,12 @@ Y debe correr con 2 réplicas o más en zonas distintas, sin perder tráfico si 
   - Una firma inválida o un canal huérfano no entran a la cola.
   - Desde la cola, el rol `delivery` entrega a FCC con la misma ruta, cuerpo y encabezados, uno a la vez por cola. Con FCC caído repite sin límite; un mensaje que FCC no acepta va a fallidos y no se borra. Los casos están en el README de la prueba de concepto.
 
+### RF-03b · Avisos de proveedores de WhatsApp (2026-12-28, `CAMBIOS-GATEWAY-16.md`)
+- `GET` y `POST /webhooks/proveedor/{clave}`, con `{clave}` = `prov-` y 32 caracteres hexadecimales. Otra forma → **404** sin llegar a FCC.
+- Sin verificación en el gateway: la hace FCC. Cuerpo y encabezados pasan byte por byte, hasta 1 MiB (si es mayor → **413**).
+- Con FCC caído o sin respuesta → **503**. Las demás respuestas de FCC vuelven igual.
+- Ni la clave, ni los encabezados, ni la consulta quedan en los registros o las trazas.
+
 ### RF-04 · Encabezados internos
 - Elimina de la llamada entrante todo encabezado que empiece con `X-Fcc-`.
 - Añade `X-Fcc-Tenant-Id`, `X-Fcc-Credential-Id`, `X-Fcc-Route-Id` y `X-Fcc-Limit-State` (`ok` u `over`).

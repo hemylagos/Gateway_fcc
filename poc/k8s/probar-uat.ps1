@@ -2,9 +2,10 @@
 #   .\probar-uat.ps1 -Espacio fcc-uat
 #   .\probar-uat.ps1 -Espacio fcc-uat -Url https://gateway-uat.midominio.com     (también revisa lo que se ve desde afuera)
 #   Agrega -Api si RUTAS_API=true: revisa la API pública de FCC (/v1). Sin -Api, revisa que esté cerrada.
+#   Agrega -Proveedor si RUTAS_PROVEEDOR=true: lo mismo con los avisos de proveedores de WhatsApp (/webhooks/proveedor).
 # Necesita kubectl conectado al clúster, con permiso para port-forward y para leer el secreto gateway-secretos.
 # Usa los puertos 18080 y 18083 de esta máquina. Compatible con Windows PowerShell 5.1 y PowerShell 7.
-param([Parameter(Mandatory)][string]$Espacio, [string]$Url, [switch]$Api)
+param([Parameter(Mandatory)][string]$Espacio, [string]$Url, [switch]$Api, [switch]$Proveedor)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
@@ -78,6 +79,11 @@ try {
     $r = Llamar POST "$E/v1/prueba" ('x' * 200KB)
     if ($Api) { Revisar '/v1 encendida, y un cuerpo de 200 KiB no pasa: 413' ($r.Codigo -eq 413 -and $r.Json.error -eq 'body_too_large') "$($r.Codigo) (404: falta RUTAS_API=true y repetir el Job de la base)" }
     else { Revisar '/v1 apagada: 404' ($r.Codigo -eq 404) "$($r.Codigo) (si RUTAS_API=true, repite con -Api)" }
+    $r = Llamar POST "$E/webhooks/proveedor/prov-$('0' * 32)" ('x' * 2MB)
+    if ($Proveedor) {
+        Revisar '/webhooks/proveedor encendida, y un cuerpo de 2 MiB no pasa: 413' ($r.Codigo -eq 413 -and $r.Json.error -eq 'body_too_large') "$($r.Codigo) (404: falta RUTAS_PROVEEDOR=true y repetir el Job de la base)"
+        Revisar '/webhooks/proveedor con una clave mal formada: 404' ((Llamar POST "$E/webhooks/proveedor/otra-cosa" '{}').Codigo -eq 404) ''
+    } else { Revisar '/webhooks/proveedor apagada: 404' ($r.Codigo -eq 404) "$($r.Codigo) (si RUTAS_PROVEEDOR=true, repite con -Proveedor)" }
     Revisar 'La entrada no atiende /salida: 404' ((Llamar GET "$E/salida/erp/x").Codigo -eq 404) ''
     Revisar 'Salida sin clave de servicio: 401' ((Llamar GET "$S/salida/erp/x").Codigo -eq 401) ''
 

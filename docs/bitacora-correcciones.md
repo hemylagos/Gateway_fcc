@@ -2,9 +2,9 @@
 
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
-- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`), `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`) `CAMBIOS-GATEWAY-13.md` (sobre `733ff04`) `CAMBIOS-GATEWAY-14.md` (resultado de AV-07, sobre `d0f90b3`) y `CAMBIOS-GATEWAY-15.md` (sobre `b8a5865`; aprobó los avances 13 a 16 sin correcciones).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. Con AV-32 volvió a pasar dos veces: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **376 de 376** con AV-32, **367 de 367** con AV-29, **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28 están en `48c7a7c`. AV-29 está en `aa5658f`. AV-30 está en `6c24512`. AV-31 está en `b8a5865`. AV-32, sin commit al momento de escribir esta bitácora.
+- **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`), `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`) `CAMBIOS-GATEWAY-13.md` (sobre `733ff04`) `CAMBIOS-GATEWAY-14.md` (resultado de AV-07, sobre `d0f90b3`), `CAMBIOS-GATEWAY-15.md` (sobre `b8a5865`; aprobó los avances 13 a 16 sin correcciones) y `CAMBIOS-GATEWAY-16.md` (sobre `b8a5865`, hecho encima del avance 17).
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. Con AV-32 y con AV-33 volvió a pasar dos veces: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **402 de 402** con AV-33, **376 de 376** con AV-32, **367 de 367** con AV-29, **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28 están en `48c7a7c`. AV-29 está en `aa5658f`. AV-30 está en `6c24512`. AV-31 está en `b8a5865`. AV-32 está en `dc19ea8`. AV-33, sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -68,6 +68,7 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-30 | 2026-12-24 | Preparación para UAT, parte 1: imagen sin root, base sin datos de demo y rutas hacia FCC | ✅ (falta en el PostgreSQL y el clúster de UAT) |
 | AV-31 | 2026-12-24 | Preparación para UAT, parte 2: archivos de Kubernetes, prueba rápida y guía | 🟡 (falta probarlo en un clúster) |
 | AV-32 | 2026-12-26 | `/v1` lleva a la API pública de FCC, con límites propios (apagada) | ✅ (falta con FCC real y en UAT) |
+| AV-33 | 2026-12-28 | Avisos de proveedores de WhatsApp: `/webhooks/proveedor/{clave}` (apagada) | ✅ (falta con FCC real, un proveedor y en UAT) |
 
 ---
 
@@ -825,6 +826,31 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
   - `crear-base.sh` repetido con `RUTAS_API` en `true` y luego en `false` dejó el último valor, y con `false` la ruta dio `404`. Con otro valor, se detiene.
 - **Estado:** ✅ Falta con la API real de FCC y en el clúster.
 
+## Avance 18: proveedores de WhatsApp
+
+### AV-33 · `/webhooks/proveedor/{clave}` lleva a FCC
+- **Origen:** `CAMBIOS-GATEWAY-16.md`. Algunas empresas tienen su número con un proveedor y no con Meta directo.
+- **Corrección:**
+  - **Ruta `fcc-proveedor`:** `GET` y `POST`, sin credencial del gateway. Solo FCC conoce el token de cada canal. Una clave con otra forma da `404` sin llegar a FCC.
+  - **Cuerpo:** hasta 1 MiB, leído antes de reenviarlo.
+  - **Registros:** `edge.traffic_log`, las trazas y nginx guardan `/webhooks/proveedor`, sin la clave (`RutaProveedor.cs`).
+- **Ajustes que el documento no pedía:**
+  - **nginx borraba sin avisar los encabezados con guion bajo o punto,** y el token puede venir en uno. `nginx.conf` ya los deja pasar. En UAT es una opción del controlador de entrada, que decide Infraestructura.
+  - **Una tilde en un encabezado daba `502`.** Ahora toda la entrada los pasa con los mismos bytes.
+  - **Con FCC caído, `503`** para que el proveedor reintente, igual que con Meta.
+  - **Nace apagada en UAT:** `RUTAS_PROVEEDOR`.
+- **A tener en cuenta:**
+  - Queda abierta a internet sin credencial del gateway. La protegen la clave, el cupo por IP y la firma que comprueba FCC.
+  - La cola no guarda estos avisos: con FCC caído, dependen de que el proveedor reintente.
+- **Archivos:** `RutaProveedor.cs` (nuevo), `EdgeMiddleware.cs`, `Trazas.cs`, `Program.cs`, `EntradaTests.cs`, `TrazasTests.cs`, `nginx.conf`, `poc/db/uat/`, `fcc-local.sql`, `poc/k8s/`, README, contrato, ADR-021 y SPEC-008.
+- **Verificación**, en copias aisladas y con un FCC simulado:
+  - `dotnet test`: **402 de 402**, 26 nuevas. **La demo pasó dos veces seguidas, 75 de 75**, y otras dos en el stack local.
+  - Un `POST` con espacios raros y un encabezado con guion bajo, otro con punto y otro con tilde llegó idéntico. El `GET` de comprobación llegó con su consulta.
+  - Un `X-Fcc-Tenant-Id` puesto desde afuera no llegó. Un cuerpo de 2 MiB dio `413` y `/webhooks/proveedor/otra-cosa` dio `404`, sin llegar a FCC.
+  - Ni la clave ni el token aparecieron en `edge.traffic_log` ni en los registros del gateway y de nginx. En las trazas se comprobó con pruebas automáticas, no con Jaeger.
+  - `/webhooks/meta` y `/webhooks/whatsapp` siguen pidiendo su firma.
+- **Estado:** ✅ Falta con FCC real, con un proveedor de verdad y en el clúster.
+
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
@@ -856,7 +882,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-32 · Título corto
+### AV-34 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

@@ -1,5 +1,5 @@
 -- Rutas de UAT hacia FCC y la clave con la que FCC llama a la salida. Lo corre crear-base.sh, y se puede repetir.
---   -v fcc_url=http://servidor:puerto  -v consola=true|false  -v api=true|false  -v fcc_service_key=...   (la clave se guarda solo como hash)
+--   -v fcc_url=http://servidor:puerto  -v consola=true|false  -v api=true|false  -v proveedor=true|false  -v fcc_service_key=...   (la clave se guarda solo como hash)
 -- Los negocios, sus canales y sus conexiones los carga FCC con el rol fcc_edge_admin (docs/contrato-edge-fcc.md).
 -- Los límites por plan esperan la lista de planes (FCC-05): mientras no haya filas en edge.plan_limit, no hay límite por plan.
 begin;
@@ -21,6 +21,9 @@ insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mo
   -- API pública de FCC (CAMBIOS-GATEWAY-15). En 'none' porque FCC valida todo: su token no trae la empresa, /v1/oauth/token
   -- usa Basic y /v1/openapi.json no lleva nada. Authorization llega a FCC sin cambios. Se enciende con RUTAS_API=true.
   ('api-v1',       'fcc',          '/v1/{**rest}',          null,     'none',           'api',            :'api'::boolean),
+  -- Avisos de proveedores de WhatsApp (CAMBIOS-GATEWAY-16). En 'none' porque solo FCC conoce el token de cada canal, y con él
+  -- comprueba la firma. Una clave con otra forma da 404 sin llegar a FCC. Se enciende con RUTAS_PROVEEDOR=true.
+  ('fcc-proveedor', 'fcc-webhooks', '/webhooks/proveedor/{clave:regex(^prov-[0-9a-f]{{32}}$)}', '{GET,POST}', 'none', 'provider_webhook', :'proveedor'::boolean),
   -- Apagada: FCC no atiende /hooks. Se enciende con: update edge.route set enabled = true where route_id = 'client-hooks';
   ('client-hooks', 'fcc-webhooks', '/hooks/{connectionId}', '{POST}', 'connection',     'client_webhook', false)
 on conflict (route_id) do update set cluster_id = excluded.cluster_id, match_path = excluded.match_path,

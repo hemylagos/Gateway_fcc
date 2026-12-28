@@ -39,6 +39,14 @@ Para apagarla, deja los dos archivos como estaban, repite el paso 5 y borra su I
 
 `LIMITE_API_POR_IP` es el máximo de llamadas por minuto a `/v1` desde una IP **en cada pod** de la entrada: 600, o sea hasta 1 200 con dos. Para una prueba de carga desde una sola máquina, súbelo antes y regrésalo después.
 
+**Los avisos de proveedores de WhatsApp (`/webhooks/proveedor`) van apagados.** Se encienden cuando FCC confirme que los recibe en su backend de UAT:
+
+1. **Infraestructura tiene que permitir todos los encabezados** en el controlador de entrada. El proveedor puede mandar su token en uno con guion bajo o punto, y nginx los borra sin avisar. En `ingress-nginx` son `enable-underscores-in-headers: "true"` e `ignore-invalid-headers: "false"`, en su ConfigMap. **Afecta a todo lo que pase por ese controlador,** así que lo decide Infraestructura. Si los proveedores que se usen no mandan encabezados así, no hace falta.
+2. En `k8s/uat.env`, `RUTAS_PROVEEDOR=true`.
+3. Repite el paso 5 completo, empezando por la base, y el paso 6 con `-Proveedor`. El Ingress no cambia: `/webhooks` ya la incluye.
+
+Para apagarlos, vuelve a `false` y repite el paso 5.
+
 ## 3. Construir y subir las imágenes
 
 Usa el commit como etiqueta, la misma que pones en `kustomization.yaml`:
@@ -99,7 +107,7 @@ kubectl -n $ns rollout status deployment/gateway-salida --timeout=180s
 .\k8s\probar-uat.ps1 -Espacio $ns -Url https://gateway-uat.ejemplo.invalid
 ```
 
-Con la API pública encendida, agrega `-Api`. Tiene que terminar en `0 con falla`. Después, a mano:
+Con la API pública encendida, agrega `-Api`; con los proveedores, `-Proveedor`. Tiene que terminar en `0 con falla`. Después, a mano:
 
 | ✓ | Prueba | Resultado esperado |
 |---|---|---|
@@ -130,6 +138,8 @@ kubectl -n $ns rollout restart deployment/gateway-entrada deployment/gateway-sal
 | `503` a Meta | FCC no responde en 5 segundos: revisa `FCC_URL` |
 | `404` en `/v1` | Falta `RUTAS_API=true` y repetir la base, o falta activar `ingress-api.yaml` |
 | `413 body_too_large` en `/v1` | El cuerpo pasa de 128 KiB. FCC acepta hasta 64 KiB |
+| `404` en `/webhooks/proveedor` | Falta `RUTAS_PROVEEDOR=true` y repetir la base, o la clave no es `prov-` y 32 caracteres hexadecimales. Si está bien, es la respuesta de FCC |
+| `401` en `/webhooks/proveedor` | Lo responde FCC. Revisa que el Ingress no borre el encabezado del token |
 | `429` en `/v1` en una prueba de carga | Una IP pasó de `LIMITE_API_POR_IP`, o es el límite de FCC. El del gateway responde sin cuerpo |
 | `429` con poco tráfico | Todos cuentan como una IP: revisa `PROXIES_DE_CONFIANZA` y la IP del cliente en el Ingress |
 | FCC no llega a la salida | Le faltan las etiquetas de `red.yaml`, o está en otro espacio |

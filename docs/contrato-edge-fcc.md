@@ -133,6 +133,17 @@ El gateway la deja pasar sin revisar la credencial (`auth_mode = 'none'`, `CAMBI
 - **Límites del gateway, contra el abuso:** 600 llamadas por minuto por IP en cada réplica (`429` sin cuerpo) y 128 KiB por cuerpo (`413 body_too_large`).
 - **El registro del gateway guarda la ruta, sin la consulta y sin el negocio.** Por eso la ruta no debe llevar datos personales, como un teléfono o un documento.
 
+### `/webhooks/proveedor/{clave}`, los proveedores de WhatsApp
+
+Para empresas con su número en un proveedor y no en Meta directo (`CAMBIOS-GATEWAY-16.md`). El gateway no valida la firma ni busca la empresa: lo hace FCC. Estos canales **no van en `channel_binding`**.
+
+- **Ruta:** `GET` y `POST`, con `{clave}` igual a `prov-` y 32 caracteres hexadecimales. Cualquier otra forma da `404` sin llegar a FCC.
+- **Llega sin cambios:** la consulta, el cuerpo y los encabezados del proveedor, byte por byte. **No llegan** los `X-Fcc-*` puestos desde afuera, los que HTTP reserva para la conexión (`Connection`, `Proxy-Authorization`) y los `X-Forwarded-*`, que pone el gateway.
+- **La respuesta de FCC vuelve igual.** Si FCC no responde en 5 segundos (60 en local), el proveedor recibe `503`.
+- **Límites del gateway:** 1 MiB por cuerpo (`413 body_too_large`) y el cupo por IP de `/webhooks`. No hay límite por plan ni revisión de suspensión, porque el gateway no sabe de qué negocio es.
+- **La cola de entrada no los guarda:** van directo a FCC.
+- **El registro guarda `/webhooks/proveedor`,** sin la clave, los encabezados ni la consulta.
+
 ## Cómo rotar una clave sin cortar el servicio
 
 La regla es la misma en todos los casos: **dos activas, se cambia el cliente, se retira la vieja.**

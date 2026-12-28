@@ -1,5 +1,5 @@
 -- SOLO LOCAL: pone FCC (corriendo en esta máquina, puerto 5180) detrás del gateway.
--- /api, /hubs y /v1 van sin credencial del gateway: FCC valida su propio token. No abrir el túnel con esto cargado.
+-- /api, /hubs, /v1 y /webhooks/proveedor van sin credencial del gateway: FCC valida la suya. No abrir el túnel con esto cargado.
 --
 -- Token de FCC en el gateway (CAMBIOS-GATEWAY-9, 3.5). Sirve solo para rutas con auth_mode = 'jwt'; las de abajo
 -- van en 'none' y no lo usan. No las pases a 'jwt': el inicio de sesión de FCC no lleva token, el superadmin no
@@ -45,6 +45,10 @@ on conflict (route_id) do update set cluster_id = excluded.cluster_id;
 insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family) values
   ('api-v1', 'fcc', '/v1/{**rest}', null, 'none', 'api')
 on conflict (route_id) do update set cluster_id = excluded.cluster_id, auth_mode = excluded.auth_mode;
+-- Avisos de proveedores de WhatsApp (CAMBIOS-GATEWAY-16): FCC comprueba la firma. En la demo esta ruta no existe.
+insert into edge.route (route_id, cluster_id, match_path, match_methods, auth_mode, route_family) values
+  ('fcc-proveedor', 'fcc', '/webhooks/proveedor/{clave:regex(^prov-[0-9a-f]{{32}}$)}', '{GET,POST}', 'none', 'provider_webhook')
+on conflict (route_id) do update set cluster_id = excluded.cluster_id, match_path = excluded.match_path;
 insert into edge.channel_binding (channel, id_type, external_id, tenant_id) values
   ('whatsapp', 'phone_number', 'SIM-50400000000', '11111111-1111-1111-1111-111111111111'),
   ('whatsapp', 'phone_number', 'SIM-50400000001', '22222222-2222-2222-2222-222222222222')

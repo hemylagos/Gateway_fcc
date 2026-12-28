@@ -31,6 +31,7 @@ public abstract class EscenarioEntrada : IAsyncLifetime
 
     protected readonly ConcurrentQueue<long> _recibidas = new();      // bytes de cada cuerpo que llegó a FCC
     protected readonly ConcurrentQueue<IHeaderDictionary> _encabezados = new();      // los de cada llamada que llegó a FCC
+    protected readonly ConcurrentQueue<byte[]> _cuerpos = new();
     private WebApplication _fcc = null!;
     protected WebApplication _gateway = null!;
     protected HttpClient _http = null!;
@@ -40,7 +41,11 @@ public abstract class EscenarioEntrada : IAsyncLifetime
     {
         var f = WebApplication.CreateBuilder();
         f.Logging.ClearProviders();
-        f.WebHost.ConfigureKestrel(k => k.ResponseHeaderEncodingSelector = _ => Encoding.Latin1);
+        f.WebHost.ConfigureKestrel(k =>
+        {
+            k.ResponseHeaderEncodingSelector = _ => Encoding.Latin1;
+            k.RequestHeaderEncodingSelector = _ => Encoding.Latin1;       // cada byte, un carácter: así se comparan
+        });
         _fcc = f.Build();
         _fcc.Urls.Add("http://127.0.0.1:0");
         _fcc.Run(async ctx =>
@@ -48,6 +53,8 @@ public abstract class EscenarioEntrada : IAsyncLifetime
             using var ms = new MemoryStream();
             await ctx.Request.Body.CopyToAsync(ms);
             _recibidas.Enqueue(ms.Length);
+            _cuerpos.Enqueue(ms.ToArray());
+            if (int.TryParse(ctx.Request.Headers["Estado-De-Prueba"], out var estado)) ctx.Response.StatusCode = estado;
             _encabezados.Enqueue(new HeaderDictionary(ctx.Request.Headers.ToDictionary(h => h.Key, h => h.Value, StringComparer.OrdinalIgnoreCase)));
             ctx.Response.Headers["X-Nombre"] = "Médico";
             await ctx.Response.WriteAsync("ok");
@@ -109,6 +116,12 @@ public abstract class EscenarioEntrada : IAsyncLifetime
                 },
                 new RouteConfig
                 {
+                    RouteId = "fcc-proveedor", ClusterId = "fcc",
+                    Match = new RouteMatch { Path = "/webhooks/proveedor/{clave:regex(^prov-[0-9a-f]{{32}}$)}", Methods = ["GET", "POST"] },
+                    Metadata = new Dictionary<string, string> { ["auth_mode"] = "none", ["route_family"] = "provider_webhook" },
+                },
+                new RouteConfig
+                {
                     RouteId = "api-v1", ClusterId = "fcc", Match = new RouteMatch { Path = "/v1/{**rest}" },
                     Metadata = new Dictionary<string, string> { ["auth_mode"] = "none", ["route_family"] = "api" },
                 },
@@ -119,7 +132,7 @@ public abstract class EscenarioEntrada : IAsyncLifetime
                 Destinations = new Dictionary<string, DestinationConfig> { ["d1"] = new() { Address = _fcc.Urls.First() } },
             }]);
         g.Services.AddSingleton<IProxyConfigProvider>(rutas);
-        g.Services.AddReverseProxy();
+        g.Services.AddProxyDeEntrada();
         _gateway = g.Build();
         _gateway.Urls.Add("http://127.0.0.1:0");
         _gateway.UseRateLimiter();
@@ -131,6 +144,8 @@ public abstract class EscenarioEntrada : IAsyncLifetime
             BaseAddress = new Uri(_gateway.Urls.First()),
         };
     }
+
+    protected Task ApagarFccAsync() => _fcc.StopAsync();
 
     /// <summary>Lo que cada clase agrega al gateway, p. ej. una cola.</summary>
     protected virtual void Servicios(IServiceCollection servicios) { }
@@ -308,5 +323,108 @@ public class EntradaTests : EscenarioEntrada
         Assert.Contains(HttpStatusCode.TooManyRequests, codigos);
         Assert.Equal(HttpStatusCode.OK, (await WebhookAsync(Mensaje("bien"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/x")).StatusCode);
+    }
+
+    // ---------- proveedores de WhatsApp (CAMBIOS-GATEWAY-16) ----------
+
+    private const string Proveedor = "/webhooks/proveedor/prov-0123456789abcdef0123456789abcdef";
+
+    private async Task<HttpResponseMessage> ProveedorAsync(string metodo, string ruta, byte[]? cuerpo = null, string encabezado = "X-A",
+        string valor = "abc", Encoding? codificacion = null, bool porPartes = false)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { RequestHeaderEncodingSelector = (_, _) => codificacion ?? Encoding.UTF8 }) { BaseAddress = _http.BaseAddress };
+        var req = new HttpRequestMessage(new HttpMethod(metodo), ruta);
+        if (cuerpo is not null) req.Content = new ByteArrayContent(cuerpo);
+        req.Headers.TryAddWithoutValidation(encabezado, valor);
+        req.Headers.TryAddWithoutValidation("X-Fcc-Tenant-Id", Bien.ToString());
+        if (porPartes) req.Headers.TransferEncodingChunked = true;
+        return await http.SendAsync(req);
+    }
+
+    [Theory]
+    [InlineData("auth-x-cualquiera", "abc", false)]
+    [InlineData("auth_token", "abc", false)]
+    [InlineData("token.con.punto", "abc", false)]
+    [InlineData("Authorization", "Bearer abc", false)]
+    [InlineData("X-Hub-Signature-256", "sha256=no-es-la-de-Meta", false)]
+    [InlineData("X-Nombre", "Médico", false)]
+    [InlineData("X-Nombre", "Médico", true)]
+    public async Task El_aviso_de_un_proveedor_llega_a_FCC_con_los_mismos_bytes(string encabezado, string valor, bool latin1)
+    {
+        var codificacion = latin1 ? Encoding.Latin1 : Encoding.UTF8;
+        var cuerpo = Encoding.UTF8.GetBytes("{ \"a\" :\t\"ñ\"  }\r\n\n \0");
+
+        Assert.Equal(HttpStatusCode.OK, (await ProveedorAsync("POST", Proveedor, cuerpo, encabezado, valor, codificacion)).StatusCode);
+
+        Assert.Equal(cuerpo, Assert.Single(_cuerpos));
+        var llegaron = Assert.Single(_encabezados);
+        Assert.Equal(Encoding.Latin1.GetString(codificacion.GetBytes(valor)), llegaron[encabezado].ToString());
+        Assert.False(llegaron.ContainsKey("X-Fcc-Tenant-Id"));
+        var registro = await RegistroAsync();
+        Assert.Equal(("/webhooks/proveedor", (Guid?)null, 200), (registro.Path, registro.TenantId, registro.Status));
+        Assert.DoesNotContain("prov-", registro.ToString());
+        Assert.DoesNotContain("abc", registro.ToString());
+    }
+
+    [Fact]
+    public async Task La_comprobacion_de_un_proveedor_llega_a_FCC_y_su_token_no_queda_en_el_registro()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await ProveedorAsync("GET", Proveedor + "?hub.mode=subscribe&hub.challenge=7&hub.verify_token=secreto")).StatusCode);
+
+        Assert.Single(_encabezados);
+        var registro = (await RegistroAsync()).ToString();
+        Assert.DoesNotContain("prov-", registro);
+        Assert.DoesNotContain("secreto", registro);
+    }
+
+    [Theory]
+    [InlineData("POST", "/webhooks/proveedor", 404)]
+    [InlineData("POST", "/webhooks/proveedor/otra-cosa", 404)]
+    [InlineData("POST", "/webhooks/proveedor/prov-0123", 404)]
+    [InlineData("POST", "/webhooks/proveedor/prov-0123456789abcdef0123456789abcdeg", 404)]
+    [InlineData("POST", Proveedor + "/x", 404)]
+    [InlineData("PUT", Proveedor, 405)]
+    public async Task Lo_demas_bajo_proveedor_no_llega_a_FCC(string metodo, string ruta, int codigo)
+    {
+        Assert.Equal(codigo, (int)(await ProveedorAsync(metodo, ruta, [1])).StatusCode);
+        Assert.Empty(_recibidas);
+    }
+
+    [Theory]
+    [InlineData(UnMiB, false, 200)]
+    [InlineData(UnMiB, true, 200)]
+    [InlineData(UnMiB + 1, false, 413)]
+    [InlineData(2 * UnMiB, true, 413)]
+    public async Task El_cuerpo_de_un_proveedor_llega_hasta_1_MiB(int largo, bool porPartes, int codigo)
+    {
+        Assert.Equal(codigo, (int)(await ProveedorAsync("POST", Proveedor, new byte[largo], porPartes: porPartes)).StatusCode);
+        if (codigo == 200) Assert.Equal(largo, Assert.Single(_recibidas));
+        else Assert.Empty(_recibidas);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(404)]
+    [InlineData(413)]
+    public async Task La_respuesta_de_FCC_vuelve_igual_al_proveedor(int codigo)
+    {
+        var r = await ProveedorAsync("POST", Proveedor, [1], "Estado-De-Prueba", codigo.ToString());
+        Assert.Equal((codigo, "ok"), ((int)r.StatusCode, await r.Content.ReadAsStringAsync()));
+    }
+
+    [Fact]
+    public async Task Con_FCC_caido_el_proveedor_recibe_503_para_que_reintente()
+    {
+        await ApagarFccAsync();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await ProveedorAsync("POST", Proveedor, [1])).StatusCode);
+    }
+
+    [Fact]
+    public async Task Los_proveedores_usan_el_cupo_holgado_de_los_webhooks()
+    {
+        // Cupo general: 3 por minuto.
+        for (var i = 0; i < 8; i++) Assert.Equal(HttpStatusCode.OK, (await ProveedorAsync("POST", Proveedor, [1])).StatusCode);
     }
 }

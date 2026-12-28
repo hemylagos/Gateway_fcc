@@ -17,4 +17,5 @@ spec:
     - host: gateway-uat.ejemplo.invalid            # CAMBIAR
       http:
         paths:
+          # Incluye /webhooks/proveedor, que da 404 mientras RUTAS_PROVEEDOR sea false.
           - { path: /webhooks, pathType: Prefix, backend: { service: { name: gateway-entrada, port: { name: http } } } }

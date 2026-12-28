@@ -90,7 +90,7 @@ public sealed class SinPropagacion : TextMapPropagator
 
 /// <summary>
 /// Quita de los spans lo que no se puede guardar: la consulta (?..., donde Meta manda hub.verify_token),
-/// los encabezados y cualquier valor con un "?" de una URL.
+/// los encabezados, la clave de /webhooks/proveedor y cualquier valor con un "?" de una URL.
 /// En la salida, además, la ruta: como en el registro (AV-09), solo /salida/{conexion}, y hacia el ERP solo el host,
 /// porque el mapa del negocio puede poner el documento de una persona en la ruta.
 /// </summary>
@@ -115,17 +115,21 @@ public sealed class FiltroDeAtributos(bool salida = false) : BaseProcessor<Activ
                 continue;
             }
 
-            if (valor is not string texto) continue;
+            if (valor is not string original) continue;
+            var texto = RutaProveedor.SinClave(original);
             var corte = texto.IndexOf('?');
             if (corte >= 0)
                 activity.SetTag(clave, SoloRuta.Contains(clave) ? texto[..corte] : null);
             else if (texto.Contains("verify_token", StringComparison.OrdinalIgnoreCase))
                 activity.SetTag(clave, null);
+            else if (texto != original)
+                activity.SetTag(clave, texto);
         }
 
         // El nombre del span lo arma la instrumentación con la ruta; por si acaso, tampoco con la consulta.
         var q = activity.DisplayName.IndexOf('?');
         if (q >= 0) activity.DisplayName = activity.DisplayName[..q];
+        activity.DisplayName = RutaProveedor.SinClave(activity.DisplayName);
     }
 
     private static void SinRuta(Activity activity)

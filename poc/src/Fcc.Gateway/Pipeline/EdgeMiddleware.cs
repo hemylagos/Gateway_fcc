@@ -51,14 +51,16 @@ public sealed class EdgeMiddleware(
             foreach (var key in ctx.Request.Headers.Keys.Where(k => k.StartsWith("X-Fcc-", StringComparison.OrdinalIgnoreCase)).ToList())
                 ctx.Request.Headers.Remove(key);
 
-            // 2. Cuerpo crudo, si la estrategia firma el cuerpo o si es /v1: ahí se lee antes de reenviar para que un cuerpo
-            //    que se pasa no llegue a FCC ni en parte. Las demás rutas (la consola) pasan sin leerse.
+            // 2. Cuerpo crudo, si la estrategia firma el cuerpo o si es /v1 o un proveedor de WhatsApp: ahí se lee antes de
+            //    reenviar para que un cuerpo que se pasa no llegue a FCC ni en parte. Las demás rutas (la consola) pasan sin leerse.
             byte[] body = [];
             int? maximo = authMode switch
             {
                 "meta_signature" => MaxMetaBodyBytes,
                 "connection" => MaxBodyBytes,
-                _ => LimitePorIp.EsApi(ctx.Request.Path) ? MaxApiBodyBytes : null,
+                _ when LimitePorIp.EsApi(ctx.Request.Path) => MaxApiBodyBytes,
+                _ when RutaProveedor.Es(ctx.Request.Path) => MaxBodyBytes,
+                _ => null,
             };
             if (maximo is { } maxBytes)
             {
@@ -152,8 +154,8 @@ public sealed class EdgeMiddleware(
             //    Todo lo demás: reenvío.
             await next(ctx);
 
-            // Ingesta caída o colgada: 503 para que Meta reintente (SPEC-008 RF-03).
-            if (authMode == "meta_signature" && !ctx.Response.HasStarted
+            // Ingesta caída o colgada: 503 para que Meta o el proveedor reintente (SPEC-008 RF-03).
+            if ((authMode == "meta_signature" || RutaProveedor.Es(ctx.Request.Path)) && !ctx.Response.HasStarted
                 && ctx.Features.Get<IForwarderErrorFeature>() is not null)
                 ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         }
@@ -178,7 +180,7 @@ public sealed class EdgeMiddleware(
             // 8. Registro, sin frenar la llamada.
             log.Write(new TrafficEntry(
                 DateTimeOffset.UtcNow, state.Replica, verification.TenantId, verification.TenantMarker,
-                route.RouteId, verification.CredentialId, ctx.Request.Method, ctx.Request.Path,
+                route.RouteId, verification.CredentialId, ctx.Request.Method, RutaProveedor.ParaRegistro(ctx.Request.Path),
                 ctx.Response.StatusCode, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 ctx.Request.ContentLength, limitState, traceId, verification.Error));
         }
