@@ -49,9 +49,9 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-26 (`CAMBIOS-GATEWAY-15.md`):** `/v1` lleva a la API pública de FCC, que valida la credencial (AV-32). En UAT está apagada hasta poner `RUTAS_API=true`. Con `db/locales/fcc-local.sql` cargado, `/v1` también va a FCC, y **hay que regresarla antes de correr la demo**: los comandos están en ese archivo. `dotnet test` tenía 376 pruebas.
 
-**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-16.md`):** ruta nueva para los avisos de proveedores de WhatsApp, apagada en UAT (AV-33). **`nginx.conf` cambió:** después de actualizar, corre `docker compose up -d --force-recreate lb`. `dotnet test` tiene **402 pruebas**.
+**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-16.md`):** ruta nueva para los avisos de proveedores de WhatsApp, apagada en UAT (AV-33). **`nginx.conf` cambió:** después de actualizar, corre `docker compose up -d --force-recreate lb`. `dotnet test` tenía 402 pruebas.
 
-**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-18.md`):** GitHub corre `dotnet test`, las imágenes, los archivos de Kubernetes y la demo en cada subida (AV-35). El resultado se ve en la pestaña *Actions*; el archivo es `.github/workflows/pruebas.yml`.
+**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-18.md`):** GitHub corre `dotnet test`, las imágenes, los archivos de Kubernetes y la demo en cada subida (AV-35). `dotnet test` tiene **403 pruebas**. El resultado se ve en la pestaña *Actions*; el archivo es `.github/workflows/pruebas.yml`.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 

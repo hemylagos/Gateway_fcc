@@ -80,6 +80,7 @@ public abstract class EscenarioEntrada : IAsyncLifetime
 
         var g = WebApplication.CreateBuilder();
         g.Logging.ClearProviders();
+        g.Logging.AddProvider(new RegistroMudo());
         g.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Meta:AppSecret"] = AppSecret, ["Edge:GlobalPerIpPerMinute"] = "3", ["Edge:MetaPerIpPerMinute"] = "1000",
@@ -143,6 +144,19 @@ public abstract class EscenarioEntrada : IAsyncLifetime
         {
             BaseAddress = new Uri(_gateway.Urls.First()),
         };
+    }
+
+    /// <summary>
+    /// No escribe nada, pero está activo como el de producción. ASP.NET solo crea la traza de cada llamada si hay un registro
+    /// activo o alguien escuchando: sin esto, traceparent dependía de que otra prueba tuviera las trazas encendidas a la vez.
+    /// </summary>
+    private sealed class RegistroMudo : ILoggerProvider, ILogger
+    {
+        public ILogger CreateLogger(string categoria) => this;
+        public IDisposable? BeginScope<TState>(TState estado) where TState : notnull => null;
+        public bool IsEnabled(LogLevel nivel) => nivel == LogLevel.Critical;
+        public void Log<TState>(LogLevel nivel, EventId id, TState estado, Exception? ex, Func<TState, Exception?, string> formato) { }
+        public void Dispose() { }
     }
 
     protected Task ApagarFccAsync() => _fcc.StopAsync();
@@ -232,8 +246,10 @@ public class EntradaTests : EscenarioEntrada
         Assert.Empty(_recibidas);
     }
 
-    [Fact]
-    public async Task Si_el_cliente_corta_a_mitad_del_cuerpo_queda_como_499_y_no_como_200()
+    [Theory]
+    [InlineData(true)]      // corte brusco (RST)
+    [InlineData(false)]     // cierre con aviso (FIN)
+    public async Task Si_el_cliente_corta_a_mitad_del_cuerpo_queda_como_499_y_no_como_200(bool brusco)
     {
         using (var tcp = new TcpClient())
         {
@@ -242,7 +258,9 @@ public class EntradaTests : EscenarioEntrada
             await tcp.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
                 "POST /webhooks/whatsapp HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{\"a\":"));
             await Task.Delay(300);
-            tcp.Client.LingerState = new LingerOption(true, 0);     // corte brusco (RST)
+            if (brusco) tcp.Client.LingerState = new LingerOption(true, 0);
+            else tcp.Client.Shutdown(SocketShutdown.Both);
+            tcp.Client.Close();     // el socket directo: TcpClient.Dispose siempre avisa el cierre antes
         }
 
         var registro = await RegistroAsync();

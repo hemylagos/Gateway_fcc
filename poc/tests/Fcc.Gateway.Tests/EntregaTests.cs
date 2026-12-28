@@ -45,10 +45,10 @@ public class EntregaTests
         new Dictionary<string, string> { ["X-Hub-Signature-256"] = "sha256=firma-secreta", ["X-Fcc-Tenant-Id"] = "t1", ["traceparent"] = "00-a-b-01" },
         Encoding.UTF8.GetBytes("{\"texto\":\"hola ñ 50499\"}"));
 
-    private Entregador Crear(FccFalso fcc, int freno = 5)
+    private Entregador Crear(FccFalso fcc, int freno = 5, int tiempoMs = 200)
     {
         _freno = new Freno(freno, TimeSpan.FromSeconds(60), () => _ahora);
-        return new(new HttpClient(fcc) { Timeout = Timeout.InfiniteTimeSpan }, new EntregaOptions { Destino = "http://fcc", TiempoMs = 200 }, _freno, _registro,
+        return new(new HttpClient(fcc) { Timeout = Timeout.InfiniteTimeSpan }, new EntregaOptions { Destino = "http://fcc", TiempoMs = tiempoMs }, _freno, _registro,
             () => _ahora, (t, ct) => { ct.ThrowIfCancellationRequested(); _esperas.Add((int)t.TotalSeconds); _ahora += t; return Task.CompletedTask; });
     }
 
@@ -194,7 +194,8 @@ public class EntregaTests
     {
         using var parar = new CancellationTokenSource();
         var lento = new FccFalso(async (_, _) => { parar.Cancel(); await Task.Delay(50); return HttpStatusCode.OK; });
-        Assert.Equal(Desenlace.Entregado, (await Crear(lento).EntregarAsync(Msj, parar.Token, default)).Desenlace);
+        // Plazo amplio: en una máquina lenta, 200 ms no alcanzaban para los 50 del envío.
+        Assert.Equal(Desenlace.Entregado, (await Crear(lento, tiempoMs: 10_000).EntregarAsync(Msj, parar.Token, default)).Desenlace);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Crear(new FccFalso(Siempre(503))).EntregarAsync(Msj, parar.Token, default));
 

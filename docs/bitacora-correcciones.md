@@ -3,8 +3,8 @@
 Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (commit `6c3afa0`): qué fallaba, por qué, qué se cambió y cómo se comprobó.
 
 - **Origen:** los documentos de revisión `CAMBIOS-GATEWAY.md` (sobre `6c3afa0`), `CAMBIOS-GATEWAY-2.md` (sobre `2dcbc25`), `CAMBIOS-GATEWAY-3.md` (avance 3), `CAMBIOS-GATEWAY-4.md` (sobre `87e070b`), `CAMBIOS-GATEWAY-5.md` (sobre `cc3187e`) `CAMBIOS-GATEWAY-6.md` (sobre `82887a0`, la salida hacia el ERP) `CAMBIOS-GATEWAY-7.md` (sobre `33a0c0b`, con `gateway-avance-7.patch`) `CAMBIOS-GATEWAY-8.md` (sobre `4422efb`, con `gateway-avance-8.patch`), `CAMBIOS-GATEWAY-9.md` (sobre `0dd8fb0` y `bdcf766`), `CAMBIOS-GATEWAY-10.md` (sobre `ff7b8e6` y `e9561e4`), `CAMBIOS-GATEWAY-12.md` (sobre `d0f90b3`) `CAMBIOS-GATEWAY-13.md` (sobre `733ff04`) `CAMBIOS-GATEWAY-14.md` (resultado de AV-07, sobre `d0f90b3`), `CAMBIOS-GATEWAY-15.md` (sobre `b8a5865`; aprobó los avances 13 a 16 sin correcciones) y `CAMBIOS-GATEWAY-16.md` (sobre `b8a5865`, hecho encima del avance 17).
-- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. Con AV-32 y con AV-33 volvió a pasar dos veces: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **402 de 402** con AV-33, **376 de 376** con AV-32, **367 de 367** con AV-29, **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
-- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28 están en `48c7a7c`. AV-29 está en `aa5658f`. AV-30 está en `6c24512`. AV-31 está en `b8a5865`. AV-32 está en `dc19ea8`. AV-33 está en `fce151e`; `CAMBIOS-GATEWAY-17.md` aprobó AV-32 y AV-33 sin correcciones. AV-34 está en `0c464c3`. AV-35, sin commit al momento de escribir esta bitácora.
+- **Verificación general:** `demo.ps1` pasaba **49 de 49** hasta el avance 4 (tenía 33 al inicio, 47 tras la primera revisión, 48 tras la segunda y 49 con el avance 3). Con la salida (AV-08) tuvo 59 y pasó **59 de 59**; con AV-09 tiene **60**, y la revisión de `CAMBIOS-GATEWAY-8.md` la corrió dos veces seguidas: **60 de 60**; con AV-11 tuvo 62 y con AV-13 tiene **66**, y con AV-18 pasó dos veces seguidas: **66 de 66**. Con AV-19, con AV-20 y con AV-21 volvió a pasar dos veces seguidas: **66 de 66**. Con AV-22 y AV-23 tiene **73** y pasó dos veces seguidas: **73 de 73**. Con AV-24 (cola apagada) volvió a pasar dos veces: **73 de 73**. Con AV-25 y AV-26 pasó dos veces en el stack con la cola apagada, y dos veces en una copia aislada con la cola encendida: **73 de 73**. Con AV-27 y AV-28 tiene **75** y pasó dos veces seguidas en el stack: **75 de 75**. Con AV-32, con AV-33 y con AV-36 volvió a pasar dos veces: **75 de 75**. `dotnet test Fcc.Gateway.Poc.slnx`: **403 de 403** con AV-36, **402 de 402** con AV-33, **376 de 376** con AV-32, **367 de 367** con AV-29, **362 de 362** con AV-27, **339 de 339** con AV-26, **306 de 306** con AV-24, **285 de 285** con AV-23, **268 de 268** con AV-21, **264 de 264** con AV-20 (31 hasta el avance 4, 86 con AV-08, 108 con AV-09, 111 con AV-10, 118 con AV-11, 165 con AV-14, 172 con AV-16, 205 con AV-17, 220 con AV-19).
+- **Estado del código:** la primera revisión está en el commit `2dcbc25`, la segunda en `5efafe3`, el avance 3 en `87e070b`, las tareas de `CAMBIOS-GATEWAY-4.md` en `cc3187e`, la guía y la bitácora en `82887a0`, los ajustes de `CAMBIOS-GATEWAY-5.md` en `91fccee` la salida hacia el ERP (AV-08) en `33a0c0b` y los arreglos de `CAMBIOS-GATEWAY-7.md` (AV-09) en `4422efb`. Las tareas de `CAMBIOS-GATEWAY-8.md` (AV-10 a AV-18) están en `0dd8fb0`, y la bitácora con AV-14 en ✅ en `bdcf766`. La tarea 1 de `CAMBIOS-GATEWAY-9.md` (AV-19) está en `ff7b8e6`. La revisión del 2026-12-22 (AV-20) está en `e9561e4`. El límite de 3 MiB para Meta (AV-21) y `CAMBIOS-GATEWAY-10.md` (AV-22 y AV-23) están en `d0f90b3`; `CAMBIOS-GATEWAY-11.md` los revisó y no pidió correcciones. La etapa 1 de `CAMBIOS-GATEWAY-12.md` (AV-24) está en `66b6495`. Las etapas 2 a 4 (AV-25 y AV-26) están en `733ff04`; `CAMBIOS-GATEWAY-13.md` las aprobó sin correcciones. AV-27 y AV-28 están en `48c7a7c`. AV-29 está en `aa5658f`. AV-30 está en `6c24512`. AV-31 está en `b8a5865`. AV-32 está en `dc19ea8`. AV-33 está en `fce151e`; `CAMBIOS-GATEWAY-17.md` aprobó AV-32 y AV-33 sin correcciones. AV-34 está en `0c464c3`. AV-35 está en `b43e73d`. AV-36, sin commit al momento de escribir esta bitácora.
 
 ## Cómo leer esta bitácora
 
@@ -70,7 +70,8 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-32 | 2026-12-26 | `/v1` lleva a la API pública de FCC, con límites propios (apagada) | ✅ (falta con FCC real y en UAT) |
 | AV-33 | 2026-12-28 | Avisos de proveedores de WhatsApp: `/webhooks/proveedor/{clave}` (apagada) | ✅ (falta con FCC real, un proveedor y en UAT) |
 | AV-34 | 2026-12-28 | Los archivos de Kubernetes, probados en un clúster local; `probar-uat.ps1` daba 6 fallas falsas | ✅ (falta UAT) |
-| AV-35 | 2026-12-28 | Pruebas automáticas en GitHub en cada subida | 🟡 (falta verlas en verde y en rojo) |
+| AV-35 | 2026-12-28 | Pruebas automáticas en GitHub en cada subida | 🟡 (falta verlas en verde y en rojo a propósito) |
+| AV-36 | 2026-12-28 | Un cliente que corta quedaba como `400` o `500` en el registro; dos pruebas inestables | ✅ |
 
 ---
 
@@ -901,7 +902,22 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
   - Los pasos de Kubernetes pasan, y fallan con un Ingress roto.
   - En todo el historial del repositorio no hay valores del `.env` ni archivos de claves.
   - **La demo completa en Linux no se pudo ensayar aquí:** se ve en la primera corrida.
-- **Estado:** 🟡 Falta verla en verde en GitHub, y en rojo con una rama que rompa una prueba a propósito. Ahí se anota cuánto tarda.
+- **Primera corrida (`b43e73d`):** demo completa en Linux ✅ (1 min 27 s), imágenes ✅ (27 s) y Kubernetes ✅ (16 s). `dotnet test` salió en rojo (51 s): la causa está en AV-36. El trabajo ahora muestra el nombre de cada prueba que falle.
+- **Estado:** 🟡 Falta verla toda en verde, y en rojo con una rama que rompa una prueba a propósito.
+
+### AV-36 · Un cliente que corta quedaba como `400` o `500`, y dos pruebas inestables
+- **Origen:** la primera corrida en GitHub (AV-35).
+- **Error del gateway:** si quien llama corta a mitad del cuerpo, `edge.traffic_log` debía guardar `499 client_closed` (AV-20). En Linux, 58 de 72 cortes quedaban como `400 bad_request` o `500 internal_error`. La excepción de Kestrel puede llegar antes que el aviso de cancelación. Solo afectaba al registro, pero esos `500` parecían fallas internas.
+- **Corrección:** `Errores.Clasificar` también reconoce las excepciones de corte de Kestrel. Vale para la entrada y la salida.
+- **Dos pruebas inestables, sin error del gateway:**
+  - `Un_webhook_valido_se_guarda_identico...` necesitaba una traza que solo existía si otra prueba tenía las trazas encendidas a la vez. Sola fallaba siempre. Es la que falló en todos los ensayos en Linux, y por eso la causa más probable de la corrida en rojo: GitHub no muestra el detalle sin iniciar sesión.
+  - `Al_detenerse_corta_la_espera...` tenía un plazo de 200 ms, muy justo para una máquina lenta.
+- **Archivos:** `Errores.cs`, `EntradaTests.cs`, `EntregaTests.cs` y `.github/workflows/pruebas.yml`.
+- **Verificación:**
+  - `dotnet test`: **403 de 403** en Windows, y cuatro veces seguidas en Linux con 2 procesadores.
+  - En Linux, con el arreglo, los 72 cortes quedaron como `499`: la mitad bruscos y la mitad con aviso.
+  - En una copia aislada del stack, la demo pasó dos veces, **75 de 75**, y 20 cortes reales quedaron como `499`.
+- **Estado:** ✅
 
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
@@ -935,7 +951,7 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-36 · Título corto
+### AV-37 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.
