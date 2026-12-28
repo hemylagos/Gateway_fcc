@@ -51,6 +51,8 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-28 (`CAMBIOS-GATEWAY-16.md`):** ruta nueva para los avisos de proveedores de WhatsApp, apagada en UAT (AV-33). **`nginx.conf` cambió:** después de actualizar, corre `docker compose up -d --force-recreate lb`. `dotnet test` tiene **402 pruebas**.
 
+**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-18.md`):** GitHub corre `dotnet test`, las imágenes, los archivos de Kubernetes y la demo en cada subida (AV-35). El resultado se ve en la pestaña *Actions*; el archivo es `.github/workflows/pruebas.yml`.
+
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 
 Son mediciones en una sola máquina con Docker Desktop; no reemplazan la prueba de carga en AWS (SPEC-008 CA-14 y CA-15).

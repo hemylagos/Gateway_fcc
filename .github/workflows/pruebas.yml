@@ -1,0 +1,94 @@
+# Pruebas automáticas en cada subida y en cada pull request (CAMBIOS-GATEWAY-18, tarea 2).
+# No publica ni despliega nada, y no usa secretos del repositorio. Los registros los puede ver cualquiera.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:      # también a mano, desde la pestaña Actions
+
+permissions:
+  contents: read
+
+# Si subes otra vez a la misma rama, se cancela la corrida anterior.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: poc
+
+# Las acciones van fijadas por commit: una etiqueta se puede mover a otro código.
+jobs:
+  codigo:
+    name: dotnet test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test Fcc.Gateway.Poc.slnx
+
+  imagenes:
+    name: Imágenes de UAT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Gateway
+        run: docker build --build-arg PROJECT=Fcc.Gateway -t fcc-gateway:prueba .
+      - name: Base de datos
+        run: docker build -t fcc-gateway-base:prueba db
+
+  kubernetes:
+    name: Archivos de Kubernetes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Como van a UAT, solo con el Ingress de los webhooks
+        run: |
+          kubectl kustomize k8s > uat.yaml
+          test "$(grep -c '^kind: Ingress$' uat.yaml)" -eq 1
+      - name: En el clúster local
+        run: kubectl kustomize k8s-local > /dev/null
+      - name: Con la API pública y la consola encendidas
+        run: |
+          sed -i -E 's/^  # - (ingress-(api|consola)\.yaml)/  - \1/' k8s/kustomization.yaml
+          kubectl kustomize k8s > todo.yaml
+          test "$(grep -c '^kind: Ingress$' todo.yaml)" -eq 3
+
+  demo:
+    name: Demo completa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Crear el .env, con claves que solo sirven en esta corrida
+        shell: pwsh
+        run: |
+          ./crear-env.ps1
+          # GitHub tapa estos valores con *** si algo llegara a escribirlos.
+          foreach ($l in Get-Content .env) { if ($l -match '^[A-Z0-9_]+=(.{8,})$') { Write-Host "::add-mask::$($Matches[1])" } }
+      - name: Encender el stack
+        run: docker compose up -d --build --quiet-pull
+      - name: Correr la demo
+        shell: pwsh
+        run: |
+          # demo.ps1 no devuelve error cuando algo falla: se revisa su última línea.
+          ./demo.ps1 6>&1 | Tee-Object -Variable salida
+          $lineas = @($salida | ForEach-Object { "$_" })
+          $resultado = $lineas | Where-Object { $_ -match '^Resultado: \d+ OK, \d+ con falla$' } | Select-Object -Last 1
+          @("### $(if ($resultado) { $resultado } else { 'La demo no llegó al final' })") + ($lineas -match '^\s*\[FALLA\]' -replace '^\s*', '- ') | Add-Content $env:GITHUB_STEP_SUMMARY
+          if ($resultado -notmatch '^Resultado: [1-9]\d* OK, 0 con falla$') { exit 1 }
+          exit 0      # sin esto, contaría el código de la última orden de docker que corrió la demo
+      - name: Estado de los contenedores, si falló
+        if: failure()
+        run: docker compose ps -a
