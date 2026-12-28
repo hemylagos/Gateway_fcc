@@ -1,0 +1,4 @@
+# Las dos opciones de k8s/README.md para que lleguen los encabezados con guion bajo o punto. Primero se prueba sin ellas.
+data:
+  enable-underscores-in-headers: "true"
+  ignore-invalid-headers: "false"

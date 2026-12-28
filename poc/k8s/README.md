@@ -15,6 +15,7 @@ Guía para quien despliega. No hace falta conocer el código. Los comandos son p
 
 ## 1. Antes de empezar
 
+- **Pregunta primero qué controlador de entrada usa el clúster.** Estos archivos están hechos para `ingress-nginx`, que [se retiró](https://www.kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/) y está archivado desde el 24 de marzo de 2026: ya no recibe arreglos de seguridad. Con otro controlador cambian las anotaciones `nginx.ingress.kubernetes.io/...` de los `ingress*.yaml` (tamaño máximo, tiempos y registro) y las opciones de encabezados del paso 2.
 - **De Infraestructura:** el espacio (*namespace*), el registro de imágenes, el dominio y su certificado, el nombre del Ingress y su espacio, la red de los pods del Ingress, y si la red del clúster aplica `NetworkPolicy`.
 - **De FCC:** la dirección interna de su backend, su `WhatsApp:AppSecret` de UAT y si la consola entrará por el gateway.
 - **El Ingress tiene que conservar la IP del cliente.** Con un balanceador de Azure suele hacer falta `externalTrafficPolicy: Local` en el controlador. Sin eso, todos los clientes comparten el mismo límite por IP.
@@ -71,6 +72,12 @@ notepad k8s\secretos.env
 kubectl -n $ns create secret generic gateway-secretos --from-env-file=k8s\secretos.env
 ```
 
+El certificado del dominio va en otro secreto, con el nombre que dice `secretName` en `k8s/ingress.yaml`. Si Infraestructura no lo crea por su cuenta:
+
+```powershell
+kubectl -n $ns create secret tls gateway-uat-tls --cert=ruta\certificado.crt --key=ruta\clave.key
+```
+
 ## 5. Desplegar, en este orden
 
 **Reglas de red, PostgreSQL y Redis:**
@@ -80,7 +87,7 @@ kubectl apply -k k8s -l 'etapa in (config,datos)'
 kubectl -n $ns rollout status statefulset/gateway-postgres --timeout=180s
 ```
 
-Si PostgreSQL lo da la empresa, el segundo comando no hace falta. La base `PGDATABASE` ya tiene que existir y estar vacía.
+**No te saltes el segundo comando al actualizar:** cambiar cualquier valor de `uat.env` reinicia también el PostgreSQL del clúster, y la base tiene que esperarlo. Los datos no se borran. Si PostgreSQL lo da la empresa, ese comando no hace falta. La base `PGDATABASE` ya tiene que existir y estar vacía.
 
 **La base. Va siempre antes del gateway, también al actualizar:**
 
@@ -107,7 +114,7 @@ kubectl -n $ns rollout status deployment/gateway-salida --timeout=180s
 .\k8s\probar-uat.ps1 -Espacio $ns -Url https://gateway-uat.ejemplo.invalid
 ```
 
-Con la API pública encendida, agrega `-Api`; con los proveedores, `-Proveedor`. Tiene que terminar en `0 con falla`. Después, a mano:
+Tu máquina tiene que confiar en el certificado del dominio. Con la API pública encendida, agrega `-Api`; con los proveedores, `-Proveedor`. Tiene que terminar en `0 con falla`. Después, a mano:
 
 | ✓ | Prueba | Resultado esperado |
 |---|---|---|
@@ -136,6 +143,7 @@ kubectl -n $ns rollout restart deployment/gateway-entrada deployment/gateway-sal
 | `401 invalid_signature` en todos los mensajes | `META_APP_SECRET` no es igual al de FCC |
 | `200`, pero el mensaje no llega a FCC | El canal no está registrado: queda como `orphan_channel` en `edge.traffic_log` |
 | `503` a Meta | FCC no responde en 5 segundos: revisa `FCC_URL` |
+| Desde afuera falla todo, y por dentro todo está bien | El dominio no llega al controlador, o tu máquina no confía en el certificado |
 | `404` en `/v1` | Falta `RUTAS_API=true` y repetir la base, o falta activar `ingress-api.yaml` |
 | `413 body_too_large` en `/v1` | El cuerpo pasa de 128 KiB. FCC acepta hasta 64 KiB |
 | `404` en `/webhooks/proveedor` | Falta `RUTAS_PROVEEDOR=true` y repetir la base, o la clave no es `prov-` y 32 caracteres hexadecimales. Si está bien, es la respuesta de FCC |

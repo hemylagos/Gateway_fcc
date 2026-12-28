@@ -1,0 +1,13 @@
+# Controlador de entrada, solo para la prueba local. El proyecto está archivado desde marzo de 2026: no recibe arreglos de
+# seguridad, así que no se publica a internet ni sirve de modelo para UAT.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/kind/deploy.yaml
+
+# En el nodo que tiene el puerto abierto hacia la máquina (kind.yaml).
+patches:
+  - target: { kind: Deployment, name: ingress-nginx-controller }
+    patch: |-
+      - { op: add, path: /spec/template/spec/nodeSelector/entrada-local, value: "true" }

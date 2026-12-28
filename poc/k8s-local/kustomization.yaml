@@ -1,0 +1,33 @@
+# El gateway en un clúster local: usa los archivos de UAT (../k8s) y encima cambia solo lo de esta máquina.
+# No puede ir dentro de k8s/: una carpeta de Kustomize no puede usar como base a la que la contiene ("cycle detected").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fcc-uat
+
+resources:
+  - ../k8s
+  - echo.yaml
+
+# Las imágenes se cargan con "kind load docker-image", sin registro.
+images:
+  - name: registro.ejemplo.invalid/fcc-gateway
+    newName: fcc-gateway
+    newTag: local
+  - name: registro.ejemplo.invalid/fcc-gateway-base
+    newName: fcc-gateway-base
+    newTag: local
+  - name: fcc-echo
+    newTag: local
+
+configMapGenerator:
+  - name: gateway-config
+    behavior: merge
+    envs: [local.env]
+
+# Para todos los Ingress: el de /webhooks y, si se activan en k8s/kustomization.yaml, el de /v1 y el de la consola.
+patches:
+  - target: { kind: Ingress }
+    patch: |-
+      - { op: replace, path: /spec/tls/0/hosts/0, value: gateway.localhost }
+      - { op: replace, path: /spec/rules/0/host, value: gateway.localhost }

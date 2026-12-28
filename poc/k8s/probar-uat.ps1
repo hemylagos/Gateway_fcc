@@ -55,13 +55,14 @@ try {
     foreach ($x in @(@('Entrada', $E, 'ingress'), @('Salida', $S, 'egress'))) {
         $r = Llamar GET "$($x[1])/readyz"
         Revisar "$($x[0]) lista" ($r.Codigo -eq 200) "$($r.Codigo) $($r.Json.status)"
-        $e = (Llamar GET "$($x[1])/edge/status").Json
-        Revisar "$($x[0]) con el rol correcto y sin elementos excluidos" ($e.role -eq $x[2] -and $e.lastReload.ok -and $e.lastReload.excludedCount -eq 0) "rol $($e.role), excluidos: $($e.excluded | ConvertTo-Json -Compress)"
-        Revisar "$($x[0]) recibe los avisos de PostgreSQL" ([bool]$e.listenConnected) ''
+        # No llamarla $e: PowerShell no distingue mayúsculas y borraría $E, la dirección de la entrada.
+        $estado = (Llamar GET "$($x[1])/edge/status").Json
+        Revisar "$($x[0]) con el rol correcto y sin elementos excluidos" ($estado.role -eq $x[2] -and $estado.lastReload.ok -and $estado.lastReload.excludedCount -eq 0) "rol $($estado.role), excluidos: $($estado.excluded | ConvertTo-Json -Compress)"
+        Revisar "$($x[0]) recibe los avisos de PostgreSQL" ([bool]$estado.listenConnected) ''
         if ($x[2] -eq 'ingress') {
-            Revisar 'Hay rutas cargadas' ($e.routes -ge 2) "rutas: $($e.routes)"
-            Revisar 'Redis responde' (-not $e.rateLimitDegraded) 'límites contados por réplica'
-        } else { Revisar 'La salida tiene la clave de servicio de FCC' ($e.serviceKeys -ge 1) '' }
+            Revisar 'Hay rutas cargadas' ($estado.routes -ge 2) "rutas: $($estado.routes)"
+            Revisar 'Redis responde' (-not $estado.rateLimitDegraded) 'límites contados por réplica'
+        } else { Revisar 'La salida tiene la clave de servicio de FCC' ($estado.serviceKeys -ge 1) '' }
     }
 
     Write-Host "`nSeguridad" -ForegroundColor Cyan

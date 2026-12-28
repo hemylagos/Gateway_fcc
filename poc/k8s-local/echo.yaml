@@ -1,0 +1,50 @@
+# Hace de backend de FCC, con el nombre y el puerto que ya dice FCC_URL (http://fcc-api:8080).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fcc-api
+  labels: { etapa: fcc }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: fcc-api }
+  template:
+    metadata:
+      labels:
+        app: fcc-api
+        fcc-gateway/usa-salida: "true"         # las dos etiquetas que explica k8s/red.yaml
+        fcc-gateway/guarda-negocios: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: echo
+          image: fcc-echo
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - { name: Echo__Name, value: fcc-api }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          resources:
+            limits: { cpu: "1", memory: 750Mi }
+            requests: { cpu: 50m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fcc-api
+  labels: { etapa: fcc }
+spec:
+  selector: { app: fcc-api }
+  ports: [{ name: http, port: 8080, targetPort: http }]
