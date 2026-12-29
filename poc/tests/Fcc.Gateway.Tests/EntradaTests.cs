@@ -296,8 +296,8 @@ public class EntradaTests : EscenarioEntrada
     // ---------- /v1, la API pública de FCC (CAMBIOS-GATEWAY-15) ----------
 
     [Theory]
-    [InlineData("POST", "/v1/oauth/token", "Basic abc")]
-    [InlineData("GET", "/v1/me", "Bearer abc")]
+    [InlineData("POST", "/v1/oauth/token", "Basic token-secreto")]
+    [InlineData("GET", "/v1/me", "Bearer token-secreto")]
     public async Task En_v1_la_credencial_llega_igual_a_FCC_y_no_se_puede_fingir_el_negocio(string metodo, string ruta, string credencial)
     {
         var req = new HttpRequestMessage(new HttpMethod(metodo), ruta + "?dato=privado");
@@ -311,7 +311,7 @@ public class EntradaTests : EscenarioEntrada
         Assert.False(llegaron.ContainsKey("X-Fcc-Tenant-Id"));
         var registro = await RegistroAsync();
         Assert.Equal((ruta, (Guid?)null, 200), (registro.Path, registro.TenantId, registro.Status));
-        Assert.DoesNotContain("abc", registro.ToString());
+        Assert.DoesNotContain("token-secreto", registro.ToString());
         Assert.DoesNotContain("privado", registro.ToString());
     }
 
@@ -364,10 +364,10 @@ public class EntradaTests : EscenarioEntrada
     }
 
     [Theory]
-    [InlineData("auth-x-cualquiera", "abc", false)]
-    [InlineData("auth_token", "abc", false)]
-    [InlineData("token.con.punto", "abc", false)]
-    [InlineData("Authorization", "Bearer abc", false)]
+    [InlineData("auth-x-cualquiera", "token-secreto", false)]
+    [InlineData("auth_token", "token-secreto", false)]
+    [InlineData("token.con.punto", "token-secreto", false)]
+    [InlineData("Authorization", "Bearer token-secreto", false)]
     [InlineData("X-Hub-Signature-256", "sha256=no-es-la-de-Meta", false)]
     [InlineData("X-Nombre", "Médico", false)]
     [InlineData("X-Nombre", "Médico", true)]
@@ -385,7 +385,8 @@ public class EntradaTests : EscenarioEntrada
         var registro = await RegistroAsync();
         Assert.Equal(("/webhooks/proveedor", (Guid?)null, 200), (registro.Path, registro.TenantId, registro.Status));
         Assert.DoesNotContain("prov-", registro.ToString());
-        Assert.DoesNotContain("abc", registro.ToString());
+        // Nada que parezca hexadecimal: el registro trae el id de la traza, que es al azar, y "abc" salía a veces ahí.
+        Assert.DoesNotContain("token-secreto", registro.ToString());
     }
 
     [Fact]

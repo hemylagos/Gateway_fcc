@@ -947,8 +947,9 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
   - `dotnet test`: **414 de 414** en Windows y dos veces en Linux con 2 procesadores; 11 casos nuevos.
   - **La demo pasó dos veces seguidas, 75 de 75,** en una copia aislada. Ahí mismo, 300 avisos de 3 MiB por `nginx`, 150 a la vez, contestados todos con `200`.
   - En el clúster local, hasta 400 a la vez sin reinicios, y la capacidad con avisos normales igual que antes. Los números están en el informe.
+- **En GitHub (`09b4b30`):** la demo, las imágenes y Kubernetes ✅. `dotnet test` salió en rojo por una prueba anterior, no por este cambio: buscaba el token `abc` en todo el registro, y el id de la traza, que es hexadecimal y al azar, a veces lo contiene. Se reprodujo repitiéndola. Las dos pruebas con esa trampa usan ahora un valor que no puede salir en hexadecimal (`EntradaTests.cs`).
 - **Falta:** comprobar en UAT que el controlador de entrada junta el cuerpo antes de pasarlo.
-- **Estado:** ✅ Sin commit al momento de escribir esta bitácora.
+- **Estado:** ✅ AV-37 y AV-38 están en `09b4b30`; el ajuste de las pruebas, sin commit al momento de escribir esta bitácora.
 
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
