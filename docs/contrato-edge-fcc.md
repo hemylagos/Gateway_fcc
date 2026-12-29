@@ -130,7 +130,7 @@ El gateway la deja pasar sin revisar la credencial (`auth_mode = 'none'`, `CAMBI
 
 - **Llega sin cambios:** la ruta, la consulta, `Authorization` y el cuerpo.
 - **No llega:** ningún `X-Fcc-*` puesto desde afuera. Tampoco llega `X-Fcc-Tenant-Id`, porque el gateway no sabe de qué negocio es la llamada.
-- **Límites del gateway, contra el abuso:** 600 llamadas por minuto por IP en cada réplica (`429` sin cuerpo) y 128 KiB por cuerpo (`413 body_too_large`).
+- **Límites del gateway, contra el abuso:** 600 llamadas por minuto por IP en cada réplica (`429` sin cuerpo) y 128 KiB por cuerpo (`413 body_too_large`). Con muchos cuerpos de más de 64 KiB a la vez, `503 large_bodies_busy`.
 - **El registro del gateway guarda la ruta, sin la consulta y sin el negocio.** Por eso la ruta no debe llevar datos personales, como un teléfono o un documento.
 
 ### `/webhooks/proveedor/{clave}`, los proveedores de WhatsApp
@@ -140,7 +140,7 @@ Para empresas con su número en un proveedor y no en Meta directo (`CAMBIOS-GATE
 - **Ruta:** `GET` y `POST`, con `{clave}` igual a `prov-` y 32 caracteres hexadecimales. Cualquier otra forma da `404` sin llegar a FCC.
 - **Llega sin cambios:** la consulta, el cuerpo y los encabezados del proveedor, byte por byte. **No llegan** los `X-Fcc-*` puestos desde afuera, los que HTTP reserva para la conexión (`Connection`, `Proxy-Authorization`) y los `X-Forwarded-*`, que pone el gateway.
 - **La respuesta de FCC vuelve igual.** Si FCC no responde en 5 segundos (60 en local), el proveedor recibe `503`.
-- **Límites del gateway:** 1 MiB por cuerpo (`413 body_too_large`) y el cupo por IP de `/webhooks`. No hay límite por plan ni revisión de suspensión, porque el gateway no sabe de qué negocio es.
+- **Límites del gateway:** 1 MiB por cuerpo (`413 body_too_large`), el cupo por IP de `/webhooks` y, con muchos cuerpos de más de 64 KiB a la vez, `503 large_bodies_busy`. No hay límite por plan ni revisión de suspensión, porque el gateway no sabe de qué negocio es.
 - **La cola de entrada no los guarda:** van directo a FCC.
 - **El registro guarda `/webhooks/proveedor`,** sin la clave, los encabezados ni la consulta.
 

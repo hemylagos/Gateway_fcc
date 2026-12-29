@@ -72,6 +72,8 @@ Registro de cada corrección hecha sobre `poc/` a partir de la carga inicial (co
 | AV-34 | 2026-12-28 | Los archivos de Kubernetes, probados en un clúster local; `probar-uat.ps1` daba 6 fallas falsas | ✅ (falta UAT) |
 | AV-35 | 2026-12-28 | Pruebas automáticas en GitHub en cada subida | ✅ |
 | AV-36 | 2026-12-28 | Un cliente que corta quedaba como `400` o `500` en el registro; dos pruebas inestables | ✅ |
+| AV-37 | 2026-12-29 | Carga y caídas medidas en el clúster local | ✅ |
+| AV-38 | 2026-12-29 | Muchos avisos grandes a la vez tumbaban el pod | ✅ |
 
 ---
 
@@ -922,6 +924,32 @@ El documento pide numerar estas entradas AV-21 y AV-22, pero AV-21 ya era el lí
   - En una copia aislada del stack, la demo pasó dos veces, **75 de 75**, y 20 cortes reales quedaron como `499`.
 - **Estado:** ✅
 
+### AV-37 · Carga y caídas medidas en el clúster local
+- **Origen:** `CAMBIOS-GATEWAY-18.md`, tarea 3. Cierra la medición que dejó pendiente AV-21.
+- **Qué se hizo:** un guion de carga con k6 en `poc/k8s-local/carga`, que mide capacidad, avisos grandes, media hora sostenida y caídas. El código del gateway no cambió aquí; el arreglo que salió de esta medición es AV-38.
+- **Resultado:** está en `docs/pruebas/informe-carga-gateway.md`. Una réplica con 1 CPU y 750 MiB atiende 500 avisos por segundo y agrega entre 4 y 6 ms en el p99. Media hora a ese ritmo: 899 277 avisos, 0 fallos y memoria estable. Quitar una réplica, Redis o PostgreSQL no hizo fallar ninguno; sin `echo`, `503`. Ningún `200` sin entregar.
+- **Problema encontrado:** con 150 avisos de 3 MiB a la vez falla casi la mitad, y con 200 el pod se cae. Se llenan la memoria y `/tmp` (64 MiB), porque cada aviso se copia varias veces antes de comprobar la firma. Corregido en AV-38.
+- **También:** `probar.ps1` necesita que Windows resuelva `gateway.localhost`, y eso depende de la red. Quedó en la guía de `k8s-local`.
+- **Archivos:** `poc/k8s-local/carga/` (`carga.js`, `medir.ps1`, `red.yaml`, `README.md`), `poc/k8s-local/README.md` y `docs/pruebas/informe-carga-gateway.md`.
+- **Falta:** repetirlo en UAT; el tope de una réplica con otra máquina y con FCC detrás será distinto.
+- **Estado:** ✅ Sin commit al momento de escribir esta bitácora.
+
+### AV-38 · Muchos avisos grandes a la vez tumbaban el pod
+- **Problema:** con 200 avisos de 3 MiB a la vez, el pod se quedaba sin memoria, y Kubernetes lo sacaba por llenar `/tmp`. Pasaba antes de comprobar la firma: se podía provocar sin claves (AV-37).
+- **Causa:** cada cuerpo se copiaba varias veces en memoria y en `/tmp`, sin tope. Además, Linux guardaba hasta 6 MiB por conexión sin leer, y cada conexión abierta conservaba el último cuerpo.
+- **Corrección:**
+  - **`LectorDeCuerpos`:** una sola copia, que es la misma que se reenvía, y un tope de 100 MiB por réplica (`Edge:LargeBodiesMiB`) para los cuerpos de más de 64 KiB. Lo que pasa recibe `503 large_bodies_busy` con `Retry-After: 5`. Los normales no cuentan para el tope.
+  - **128 KiB de espera por conexión,** en el socket y en Kestrel.
+- **Diferencia con lo propuesto:** el informe proponía solo la copia única y un tope de 150 MiB. Con eso el pod se seguía cayendo; se midió en qué se iba la memoria y se agregó lo demás.
+- **A tener en cuenta:** vale para Meta, `/hooks`, `/v1` y proveedores. Con más de unos 33 avisos de 3 MiB a la vez por réplica hay `503`. Con 200 o más también falla cerca de un tercio de los normales, por falta de CPU; ninguno se da por recibido.
+- **Archivos:** `LectorDeCuerpos.cs` y `CuerposGrandesTests.cs` (nuevos), `EdgeMiddleware.cs`, `RutaProveedor.cs`, `EntradaTests.cs`, el informe de carga, SPEC-008, el contrato con FCC y la guía de Kubernetes. Sin migraciones.
+- **Verificación:**
+  - `dotnet test`: **414 de 414** en Windows y dos veces en Linux con 2 procesadores; 11 casos nuevos.
+  - **La demo pasó dos veces seguidas, 75 de 75,** en una copia aislada. Ahí mismo, 300 avisos de 3 MiB por `nginx`, 150 a la vez, contestados todos con `200`.
+  - En el clúster local, hasta 400 a la vez sin reinicios, y la capacidad con avisos normales igual que antes. Los números están en el informe.
+- **Falta:** comprobar en UAT que el controlador de entrada junta el cuerpo antes de pasarlo.
+- **Estado:** ✅ Sin commit al momento de escribir esta bitácora.
+
 ## Pendientes que deja esta bitácora
 Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada uno, se anota su entrada.
 
@@ -948,13 +976,14 @@ Según `CAMBIOS-GATEWAY-8.md`, parte 2, y `CAMBIOS-GATEWAY-9.md`. Al cerrar cada
 | SQS y S3 | La decisión temporal de AV-04 se mantiene | Fase AWS | ➡ fase AWS |
 | Ajustes 1 a 12 de AV-08 | Revisados el 2026-12-21; ninguno cambia el contrato que usa FCC. Si Rubén objeta alguno, se avisa | — | ✅ |
 | OAuth2 y HMAC hacia el ERP | `oauth2_cc` y `hmac` con la migración `004` (3.8) | Nosotros | ✅ hecho en AV-17; ⏸ falta un ERP real con OAuth2 |
-| mTLS hacia el ERP, Secrets Manager, carga y caída de réplicas | Fuera de la prueba de concepto | Fase AWS | ➡ fase AWS |
+| Avisos de 3 MiB a la vez (AV-37) | Una sola copia del cuerpo y un tope de lo que se atiende a la vez | Nosotros | ✅ hecho en AV-38 |
+| mTLS hacia el ERP, Secrets Manager, y carga y caída de réplicas en la nube | Fuera de la prueba de concepto | Fase AWS | ➡ fase AWS |
 
 ## Cómo agregar una entrada nueva
 Copia este bloque al final de la sección que corresponda y súmala a la tabla del resumen:
 
 ```markdown
-### AV-37 · Título corto
+### AV-39 · Título corto
 - **Problema:** qué fallaba y qué efecto tenía.
 - **Causa:** por qué pasaba (si se sabe).
 - **Corrección:** qué se cambió.

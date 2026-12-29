@@ -86,6 +86,7 @@ public abstract class EscenarioEntrada : IAsyncLifetime
             ["Meta:AppSecret"] = AppSecret, ["Edge:GlobalPerIpPerMinute"] = "3", ["Edge:MetaPerIpPerMinute"] = "1000",
             ["Edge:ApiPerIpPerMinute"] = "5",
         });
+        g.Configuration.AddInMemoryCollection(Configuracion);
         g.Services.AddSingleton(state);
         g.Services.AddSingleton<TrafficLog>();
         g.Services.AddSingleton<JwtVerifier>();
@@ -163,6 +164,9 @@ public abstract class EscenarioEntrada : IAsyncLifetime
 
     /// <summary>Lo que cada clase agrega al gateway, p. ej. una cola.</summary>
     protected virtual void Servicios(IServiceCollection servicios) { }
+
+    /// <summary>Lo que cada clase cambia de la configuración.</summary>
+    protected virtual Dictionary<string, string?> Configuracion => [];
 
     public async Task DisposeAsync()
     {

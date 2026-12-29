@@ -93,7 +93,7 @@ Y debe correr con 2 réplicas o más en zonas distintas, sin perder tráfico si 
 ### RF-03 · Tenant por canal (webhook de Meta)
 - `GET /webhooks/meta`: si `hub.mode=subscribe` y `hub.verify_token` coincide con el configurado, responde `hub.challenge` en texto plano; si no → **403**.
 - `POST /webhooks/meta`:
-  1. Lee el cuerpo crudo (máximo 3 MiB, porque Meta envía hasta 3 MB; si es mayor → **413**).
+  1. Lee el cuerpo crudo (máximo 3 MiB, porque Meta envía hasta 3 MB; si es mayor → **413**). Los cuerpos de más de 64 KiB comparten un tope de 100 MiB por réplica; si está lleno → **503** `large_bodies_busy` (AV-38).
   2. Valida `X-Hub-Signature-256` = HMAC-SHA256(app secret, cuerpo crudo), con comparación en tiempo constante. Si falla → **401**, se registra y no se reenvía.
   3. Lee solo `object` y `entry[].id` y resuelve `entry[].id` → `edge.channel_binding` → `tenant_id`.
   4. Si todas las entradas son de un tenant, ese es el tenant. Si son de varios, `tenant_id = multi`. Si hay una sin vínculo, se marca `orphan` (ver RF-03.5).

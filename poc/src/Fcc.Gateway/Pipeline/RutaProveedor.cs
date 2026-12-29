@@ -33,6 +33,7 @@ public static partial class RutaProveedor
     /// </summary>
     public static IReverseProxyBuilder AddProxyDeEntrada(this IServiceCollection services)
     {
+        services.AddEsperaPorConexion();
         services.Configure<KestrelServerOptions>(o => o.RequestHeaderEncodingSelector = _ => Encoding.Latin1);
         return services.AddReverseProxy()
             .ConfigureHttpClient((_, handler) => handler.RequestHeaderEncodingSelector = (_, _) => Encoding.Latin1);

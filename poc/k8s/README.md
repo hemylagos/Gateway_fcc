@@ -146,6 +146,7 @@ kubectl -n $ns rollout restart deployment/gateway-entrada deployment/gateway-sal
 | Desde afuera falla todo, y por dentro todo está bien | El dominio no llega al controlador, o tu máquina no confía en el certificado |
 | `404` en `/v1` | Falta `RUTAS_API=true` y repetir la base, o falta activar `ingress-api.yaml` |
 | `413 body_too_large` en `/v1` | El cuerpo pasa de 128 KiB. FCC acepta hasta 64 KiB |
+| `503 large_bodies_busy` | Hay más de 100 MiB en cuerpos grandes a la vez en esa réplica. Si pasa con tráfico normal, agrega réplicas |
 | `404` en `/webhooks/proveedor` | Falta `RUTAS_PROVEEDOR=true` y repetir la base, o la clave no es `prov-` y 32 caracteres hexadecimales. Si está bien, es la respuesta de FCC |
 | `401` en `/webhooks/proveedor` | Lo responde FCC. Revisa que el Ingress no borre el encabezado del token |
 | `429` en `/v1` en una prueba de carga | Una IP pasó de `LIMITE_API_POR_IP`, o es el límite de FCC. El del gateway responde sin cuerpo |

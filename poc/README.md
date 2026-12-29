@@ -51,7 +51,7 @@ Valida los riesgos principales de la [ADR-021](../docs/adr/ADR-021-gateway-propi
 
 **Actualización 2026-12-28 (`CAMBIOS-GATEWAY-16.md`):** ruta nueva para los avisos de proveedores de WhatsApp, apagada en UAT (AV-33). **`nginx.conf` cambió:** después de actualizar, corre `docker compose up -d --force-recreate lb`. `dotnet test` tenía 402 pruebas.
 
-**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-18.md`):** GitHub corre `dotnet test`, las imágenes, los archivos de Kubernetes y la demo en cada subida (AV-35). `dotnet test` tiene **403 pruebas**. El resultado se ve en la pestaña *Actions*; el archivo es `.github/workflows/pruebas.yml`.
+**Actualización 2026-12-28 (`CAMBIOS-GATEWAY-18.md`):** GitHub corre `dotnet test`, las imágenes, los archivos de Kubernetes y la demo en cada subida (AV-35). `dotnet test` tiene **414 pruebas**. La carga y las caídas están medidas en [el informe](../docs/pruebas/informe-carga-gateway.md) (AV-37), y muchos avisos grandes a la vez ya no tumban el pod (AV-38). El resultado se ve en la pestaña *Actions*; el archivo es `.github/workflows/pruebas.yml`.
 
 **Hallazgo:** con Redis caído, cada llamada tardaba ~1 s porque se esperaba la reconexión. Se agregó un camino rápido al límite local (ver ADR-021 D4): ahora tarda 1–3 ms.
 

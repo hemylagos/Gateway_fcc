@@ -26,6 +26,10 @@ $env:KUBECONFIG = "$HOME\.kube\fcc-gateway-local"
 kubectl -n fcc-uat get pods
 ```
 
+**Si `probar.ps1` da 8 fallas, todas en la parte de afuera,** es que Windows no resuelve `gateway.localhost`; depende de la red. Compruébalo con `Resolve-DnsName gateway.localhost`. `curl.exe` sí llega siempre: `curl.exe -k https://gateway.localhost:8443/healthz` tiene que dar `404`.
+
+**Medir carga y caídas:** [carga/README.md](carga/README.md).
+
 **Los encabezados con guion bajo o punto** se pierden con el controlador como viene. Para probar con las dos opciones de la guía:
 
 ```powershell

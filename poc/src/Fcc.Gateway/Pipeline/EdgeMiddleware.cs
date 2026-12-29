@@ -32,6 +32,10 @@ public sealed class EdgeMiddleware(
     // API pública de FCC, que acepta hasta 64 KiB (CAMBIOS-GATEWAY-15).
     private const int MaxApiBodyBytes = 128 * 1024;
 
+    // Memoria para los cuerpos de más de 64 KiB que se atienden a la vez en esta réplica. 100 MiB son unos 33 envíos de 3 MiB
+    // y caben de sobra en un pod de 750 MiB (AV-38).
+    private readonly LectorDeCuerpos _lector = new(configuration.GetValue("Edge:LargeBodiesMiB", 100) * 1024L * 1024L);
+
     public async Task InvokeAsync(HttpContext ctx)
     {
         var started = Stopwatch.GetTimestamp();
@@ -44,6 +48,7 @@ public sealed class EdgeMiddleware(
         ctx.Response.Headers["X-Correlation-Id"] = traceId;
         Verification verification = new(0);
         string? limitState = null;
+        CuerpoLeido? leido = null;
 
         try
         {
@@ -64,14 +69,15 @@ public sealed class EdgeMiddleware(
             };
             if (maximo is { } maxBytes)
             {
-                var read = await ReadBodyAsync(ctx, maxBytes);
-                if (read is null)
+                leido = await _lector.LeerAsync(ctx, maxBytes);
+                if (leido.Error is { } rechazo)
                 {
-                    verification = Verification.Fail(413, "body_too_large");
+                    verification = Verification.Fail(leido.Codigo, rechazo);
+                    if (leido.Codigo == 503) ctx.Response.Headers.RetryAfter = "5";      // Meta reintenta
                     await RespondAsync(ctx, verification, traceId);
                     return;
                 }
-                body = read;
+                body = leido.Bytes;
             }
 
             // 3. Identificar y verificar.
@@ -172,6 +178,8 @@ public sealed class EdgeMiddleware(
         }
         finally
         {
+            leido?.Dispose();
+
             // Atributos de la traza (COR-06). Nunca la consulta, los encabezados ni el cuerpo: ver FiltroDeAtributos.
             Activity.Current?.SetTag("fcc.tenant_id", verification.TenantId?.ToString())
                 .SetTag("fcc.route_id", route.RouteId)
@@ -195,23 +203,6 @@ public sealed class EdgeMiddleware(
         encabezados["x-ruta"] = ctx.Request.Path;
         if (Activity.Current?.Id is { } traza) encabezados["traceparent"] = traza;
         return new MensajeEntrada(Guid.NewGuid(), body, ctx.Request.ContentType, encabezados, Reparto.Llave(body), DateTimeOffset.UtcNow);
-    }
-
-    private static async Task<byte[]?> ReadBodyAsync(HttpContext ctx, int maxBytes)
-    {
-        if (ctx.Request.ContentLength > maxBytes) return null;
-        var buffer = new byte[16 * 1024];
-        // Un bloque más que el máximo: así el exceso se ve aquí (413) y no como una excepción del búfer (500).
-        ctx.Request.EnableBuffering(bufferThreshold: 64 * 1024, bufferLimit: maxBytes + buffer.Length);
-        using var ms = new MemoryStream();
-        int n;
-        while ((n = await ctx.Request.Body.ReadAsync(buffer, ctx.RequestAborted)) > 0)
-        {
-            if (ms.Length + n > maxBytes) return null;
-            ms.Write(buffer, 0, n);
-        }
-        ctx.Request.Body.Position = 0;           // YARP reenvía el mismo cuerpo
-        return ms.ToArray();
     }
 
     private static Task RespondAsync(HttpContext ctx, Verification v, string traceId)

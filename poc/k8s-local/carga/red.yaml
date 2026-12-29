@@ -1,0 +1,11 @@
+# Deja que el pod de la carga llame a la entrada. Solo en el clúster local; medir.ps1 la quita al terminar.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: carga
+spec:
+  podSelector: { matchLabels: { app: gateway-entrada } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: carga } } }]
+      ports: [{ port: 8080 }]
